@@ -1293,6 +1293,35 @@ class TestHuntScripts(GateTestBase):
         self.assertEqual(decision(r), "deny")
 
     @unittest.expectedFailure
+    def test_agent_cannot_decide_a_plan(self) -> None:
+        """Expected failure until the PLAN_DECISION_SPEC operator change lands (HANDOFF.md, Phase 5 gate entry).
+
+        The operator approves, denies, and revokes plans in their own terminal, which the hooks never
+        see. A `db.py plan approve|deny|revoke` that reaches the hook comes from Claude, so it is denied
+        in every permission mode; reading plans stays Tier 0.
+        """
+        for cmd in ("python scripts/hunt/db.py plan list", "python scripts/hunt/db.py plan check P-001",
+                    "python scripts/hunt/plan.py card plans/P-001.yaml"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(decision(self.bash(cmd)), "allow")
+        for cmd in ("python scripts/hunt/db.py plan approve P-001 --by operator",
+                    "python scripts/hunt/db.py --actor hunt-lead --json plan approve P-001 --by operator",
+                    "py scripts\\hunt\\db.py plan approve P-001 --by operator",
+                    "python scripts/hunt/db.py plan deny P-001 --by operator",
+                    "python scripts/hunt/db.py plan revoke P-001 --by operator",
+                    "git status && python scripts/hunt/db.py plan approve P-001 --by operator"):
+            for mode in (None, "default", "auto"):
+                with self.subTest(cmd=cmd, mode=mode):
+                    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "test-session",
+                               "tool_use_id": "toolu_plan_decision", "cwd": str(REPO),
+                               "tool_input": {"command": cmd, "description": "test"}}
+                    if mode:
+                        payload["permission_mode"] = mode
+                    r = run_gate("pre-bash", payload, self.env())
+                    self.assertEqual(decision(r), "deny")
+                    self.assertIn("operator", reason(r))
+
+    @unittest.expectedFailure
     def test_quoted_text_given_to_hunt_scripts_is_data(self) -> None:
         """Expected failure until the LOCAL_HUNT_SPEC operator change lands."""
         r = self.bash('python scripts/hunt/db.py note add --topic replay --body "replayed with curl -X POST to the api"')
