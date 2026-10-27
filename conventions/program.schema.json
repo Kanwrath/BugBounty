@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Kanwrath/BugBounty/conventions/program.schema.json",
+  "title": "Program profile (intel/program.json)",
+  "description": "What the bug bounty program pays for and forbids, written by program-analyst from the structured scope and the prose policy. scripts/hunt/roi.py reads `assets` and `disclosed`; hunt-planner reads the rest. It never widens scope.yaml: a rule that would is flagged to the operator instead.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["engagement", "policy_source", "assets", "rules", "excluded_classes", "disclosed", "confidence"],
+  "properties": {
+    "engagement": { "type": "string", "minLength": 1, "description": "Must equal scope.yaml `engagement.id`." },
+    "policy_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "retrieved_at"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^intel/[^/].*$", "description": "The saved policy inside the engagement." },
+        "retrieved_at": { "type": "string", "description": "ISO 8601 with timezone." },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "description": "Keyed by host or wildcard exactly as the structured scope names it.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["eligibility", "max_severity"],
+        "properties": {
+          "eligibility": { "type": "string", "enum": ["bounty", "submit_only", "ineligible", "unknown"] },
+          "max_severity": { "type": "string", "enum": ["critical", "high", "medium", "low", "none"] },
+          "payout_max": { "type": "number", "minimum": 0 },
+          "asset_identifier": { "type": "string", "description": "The structured-scope identifier the submission form expects." },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "description": "Every prose rule that affects what a tool may do, and where it went.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "effect"],
+        "properties": {
+          "text": { "type": "string", "minLength": 3, "description": "The rule, quoted or closely paraphrased from the policy." },
+          "effect": {
+            "type": "string",
+            "enum": ["mapped", "flagged", "no_tool_effect"],
+            "description": "mapped: already enforced by a scope.yaml field the gate or tools read; flagged: needs an operator change to scope.yaml; no_tool_effect: affects reporting only."
+          },
+          "field": {
+            "type": "string",
+            "description": "The scope.yaml field that enforces it, for example roe.prohibited, roe.max_requests_per_second, roe.required_user_agent, autonomy.write_request_tier, out_of_scope.hosts, credentials."
+          },
+          "note": { "type": "string" }
+        },
+        "allOf": [
+          { "if": { "properties": { "effect": { "const": "mapped" } } }, "then": { "required": ["field"] } }
+        ]
+      }
+    },
+    "payouts": {
+      "type": "object",
+      "description": "Severity to payout range in the program's currency.",
+      "additionalProperties": false,
+      "properties": {
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+        "critical": { "$ref": "#/$defs/range" },
+        "high": { "$ref": "#/$defs/range" },
+        "medium": { "$ref": "#/$defs/range" },
+        "low": { "$ref": "#/$defs/range" }
+      }
+    },
+    "severity_rubric": { "type": "string", "description": "How the program rates severity: CVSS version, its own table, or both." },
+    "excluded_classes": {
+      "type": "array",
+      "description": "Weakness classes the program does not accept (missing headers, self-XSS, ...). hunt-planner never plans them.",
+      "items": { "type": "string", "minLength": 3 }
+    },
+    "disclosed": {
+      "type": "array",
+      "description": "Disclosed or known reports for the dedupe penalty and the duplicate check.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["asset", "title"],
+        "properties": {
+          "asset": { "type": "string" },
+          "title": { "type": "string" },
+          "class": { "type": "string" },
+          "ref": { "type": "string", "description": "Report reference or URL on the platform." },
+          "disclosed_at": { "type": "string" }
+        }
+      }
+    },
+    "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+    "would_change_conclusion": { "type": "string" },
+    "not_checked": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": { "min": { "type": "number", "minimum": 0 }, "max": { "type": "number", "minimum": 0 } }
+    }
+  }
+}
