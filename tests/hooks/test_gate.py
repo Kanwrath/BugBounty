@@ -1182,6 +1182,123 @@ class TestAuthzReplay(GateTestBase):
         self.assertEqual(notes[-1]["writes"], 1)
 
 
+HUNT_SCRIPTS = REPO / "scripts" / "hunt"
+
+GATED_SCRIPTS_SPEC = """Operator change (HANDOFF.md, "Phase 4 gate entries"): hooks/secagents_gate.py
+GATED_SCRIPTS gains "probe": {"check", "-h", "--help"} and "flow": {"check", "history", "-h", "--help"}, so
+`python scripts/hunt/probe.py run` is program probe (Tier 1, rate flag --max-rate) and
+`python scripts/hunt/flow.py run` is program flow (Tier 2, request set --requests, rate flag
+--rate), both classified by hooks/tiers.json. Until then both are Tier 0 python commands and the
+scripts refuse to send (common.require_gate_sees)."""
+
+LOCAL_HUNT_SPEC = """Operator change (HANDOFF.md, "Phase 4 gate entries"): _is_local_repo_script in
+hooks/secagents_gate.py also accepts scripts/hunt/<name>.py for the Tier 0 tools in tiers.json
+hunt_scripts (db, plan, roi, jsmap, recon, oob), so quoted argument values given to them are data,
+as they already are for scripts/evidence.py. Today a db.py note that mentions `curl -X POST`
+raises the command to Tier 3."""
+
+
+class TestHuntScripts(GateTestBase):
+    """The scripts/hunt tools as the gate sees them (Phase 4)."""
+    engagement = "EX-RATE"
+
+    def write(self, name: str, text: str) -> Path:
+        d = self.tmp / "hunt"
+        d.mkdir(exist_ok=True)
+        (d / name).write_text(text, encoding="utf-8")
+        return d
+
+    def logged(self, needle: str) -> list[dict]:
+        return [r for r in self.approvals("EX-RATE") if needle in r.get("command", "")]
+
+    def test_tiers_json_records_every_tool(self) -> None:
+        tiers = json.loads((REPO / "hooks" / "tiers.json").read_text(encoding="utf-8"))
+        tools = {p.stem for p in HUNT_SCRIPTS.glob("*.py") if p.stem != "common"}
+        self.assertEqual(set(tiers["hunt_scripts"]), tools)
+        self.assertIn("probe", tiers["tier1_programs"])
+        self.assertIn("flow", tiers["tier2_programs"])
+        self.assertEqual(tiers["target_file_flags"]["flow"], {"--requests": "request_set"})
+        self.assertEqual(tiers["rate_limit_flags"]["flow"]["per_second"], ["--rate"])
+        self.assertEqual(tiers["rate_limit_flags"]["probe"]["per_second"], ["--max-rate"])
+        for name, tier in tiers["hunt_scripts"].items():
+            if tier == 0:
+                self.assertNotIn(name, tiers["tier1_programs"] + tiers["tier2_programs"] + tiers["tier3_programs"])
+
+    def test_local_tools_and_check_modes_are_tier0(self) -> None:
+        cwd = self.write("flow.http", "GET https://api.bounty.test/v1/me\n")
+        for cmd in ("python scripts/hunt/roi.py score --dry-run",
+                    "python scripts/hunt/jsmap.py extract evidence/bundles --base-url https://www.bounty.test",
+                    "python scripts/hunt/recon.py start --domain bounty.test --dry-run",
+                    "python scripts/hunt/oob.py token --base abc.oob.example.test --ref T-001",
+                    "python scripts/hunt/probe.py check --url https://api.bounty.test/ --max-rate 2",
+                    "python scripts/hunt/probe.py --help",
+                    "python scripts/hunt/flow.py check --requests flow.http --session A=account-a",
+                    "python scripts/hunt/flow.py history --requests flow.http"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(decision(self.bash(cmd, cwd=cwd)), "allow")
+
+    def test_recon_commands_pass_the_gate(self) -> None:
+        """The literal scanner commands recon.py prints are gated like any scanner command."""
+        sys.path.insert(0, str(HUNT_SCRIPTS))
+        import recon  # noqa: E402
+        run = self.tmp / "hunt" / "recon-run"
+        run.mkdir(parents=True, exist_ok=True)
+        (run / "seeds.txt").write_text("bounty.test\n", encoding="utf-8")
+        (run / "resolved.txt").write_text("api.bounty.test\nwww.bounty.test\n", encoding="utf-8")
+        (run / "live.txt").write_text("https://api.bounty.test\n", encoding="utf-8")
+        for step in ("subfinder", "dnsx", "httpx", "katana"):
+            with self.subTest(step=step):
+                if step == "dnsx":
+                    (run / "names.txt").write_text("api.bounty.test\n", encoding="utf-8")
+                r = self.bash(recon.command_for(step, run, 2, UA))
+                self.assertEqual(decision(r), "ask", reason(r))
+                self.assertIn("Tier 2", reason(r))
+        # Without the program user agent, or above the cap, the gate refuses what recon.py would never print.
+        r = self.bash(recon.command_for("httpx", run, 2, ""))
+        self.assertEqual(decision(r), "deny")
+        r = self.bash(recon.command_for("httpx", run, 50, UA))
+        self.assertEqual(decision(r), "deny")
+        # An out-of-scope host that reached an input list by hand is caught from the file.
+        (run / "resolved.txt").write_text("api.bounty.test\nvpn.other.test\n", encoding="utf-8")
+        r = self.bash(recon.command_for("httpx", run, 2, UA))
+        self.assertEqual(decision(r), "deny")
+        self.assertIn("vpn.other.test", reason(r))
+
+    def test_oob_polling_command_is_allowed(self) -> None:
+        r = self.bash("interactsh-client -server https://oob.example.test -json -o oob/interactions.jsonl -poll-interval 5")
+        self.assertEqual(decision(r), "allow")
+
+    @unittest.expectedFailure
+    def test_probe_run_is_program_probe(self) -> None:
+        """Expected failure until the GATED_SCRIPTS_SPEC operator change lands."""
+        r = self.bash("python scripts/hunt/probe.py run --url https://api.bounty.test/ --max-rate 2")
+        self.assertEqual(decision(r), "allow")  # Tier 1, in scope, autonomous
+        self.assertTrue(any("probe" in rec.get("programs", []) for rec in self.logged("probe.py run")))
+        r = self.bash("python scripts/hunt/probe.py run --url https://vpn.other.test/ --max-rate 2")
+        self.assertEqual(decision(r), "ask")  # Tier 1 to an undeclared host asks; probe.py refuses it itself
+        self.assertIn("not declared", reason(r))
+        r = self.bash("python scripts/hunt/probe.py run --url https://api.bounty.test/ --max-rate 50")
+        self.assertEqual(decision(r), "deny")
+
+    @unittest.expectedFailure
+    def test_flow_run_is_program_flow(self) -> None:
+        """Expected failure until the GATED_SCRIPTS_SPEC operator change lands."""
+        cwd = self.write("cart.http", "### a\nGET https://api.bounty.test/v1/carts/[[cart]]\n")
+        r = self.bash("python scripts/hunt/flow.py run --requests cart.http --session A=account-a --rate 2", cwd=cwd)
+        self.assertEqual(decision(r), "ask")
+        self.assertIn("flow: intrusive tool", reason(r))
+        self.assertIn("cart.http (1 entries, sha256", reason(r))
+        cwd = self.write("cart-out.http", "GET https://vpn.other.test/v1/me\n")
+        r = self.bash("python scripts/hunt/flow.py run --requests cart-out.http --anonymous --rate 2", cwd=cwd)
+        self.assertEqual(decision(r), "deny")
+
+    @unittest.expectedFailure
+    def test_quoted_text_given_to_hunt_scripts_is_data(self) -> None:
+        """Expected failure until the LOCAL_HUNT_SPEC operator change lands."""
+        r = self.bash('python scripts/hunt/db.py note add --topic replay --body "replayed with curl -X POST to the api"')
+        self.assertEqual(decision(r), "allow")
+
+
 HUNT_DB = REPO / "scripts" / "hunt" / "db.py"
 
 # RATE_SCOPE (cap 10/s, write_request_tier 2) plus an out-of-scope host, a standing approval, and two credentials.

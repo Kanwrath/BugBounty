@@ -168,7 +168,8 @@ def session_headers(value: str, template: str) -> list[tuple[str, str]]:
     raise ValueError("mixes header lines and other text; use one header per line, Name: value")
 
 
-def resolve_sessions(specs: list[str], anonymous: bool, template: str, scope: Any) -> list[Session]:
+def resolve_sessions(specs: list[str], anonymous: bool, template: str, scope: Any,
+                     min_sessions: int = 2) -> list[Session]:
     if "{token}" not in template or not HEADER_LINE_RE.match(template.replace("{token}", "x")):
         raise Refused(f"--auth-template must look like 'Header: ...{{token}}...', got {template!r}")
     creds = {str(c.get("name")): c for c in (_scope_data(scope).get("credentials") or []) if isinstance(c, dict)}
@@ -205,14 +206,14 @@ def resolve_sessions(specs: list[str], anonymous: bool, template: str, scope: An
         sessions.append(Session("anonymous"))
     if problems:
         raise Refused("; ".join(problems))
-    if len(sessions) < 2:
+    if len(sessions) < min_sessions:
         raise Refused("need at least two sessions: two --session test accounts, or one and --anonymous")
     return sessions
 
 
 def check_test_plan(plan_id: str, scope: Any, requests: list[dict[str, Any]], sessions: list[Session],
-                    rate: float) -> int | None:
-    """Refuse unless plan_id is approved, unchanged, and its envelope covers this run.
+                    rate: float, tool: str = "authz_replay") -> int | None:
+    """Refuse unless plan_id is approved, unchanged, and its envelope covers this run by `tool`.
 
     Returns the plan's request budget left after this run (None when it has no max_requests).
     """
@@ -234,8 +235,8 @@ def check_test_plan(plan_id: str, scope: Any, requests: list[dict[str, Any]], se
     env = result["envelope"]
     covers = _load_hunt_module("plan").envelope_covers
     problems: list[str] = []
-    if "authz_replay" not in (env.get("tools") or []):
-        problems.append("authz_replay is not in envelope tools")
+    if tool not in (env.get("tools") or []):
+        problems.append(f"{tool} is not in envelope tools")
     methods = {str(m).upper() for m in env.get("methods") or []}
     for r in requests:
         if not covers(env.get("hosts") or [], r["host"], r["url"]):

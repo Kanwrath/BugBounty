@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "_comment": "ROI weights for scripts/hunt/roi.py. Points follow the ars0n-framework-v2 Wildcard ROI factors (TLS issue +25, endpoints +1 to 3 each, technology +3 each, missing security headers +10, dynamic content +10, 404 error page +50), plus bounty factors: keyword hits, authentication surface, object-id parameters, eligibility, maximum severity, payout, and a dedupe penalty for disclosed reports. Score = (points - dedupe) x eligibility x severity x payout, never below 0. Assets not in scope score 0. Signals come from the asset's tech list as 'signal:<name>' entries, written by recon.py ingest.",
+
+  "points": {
+    "tls_issue": 25,
+    "endpoint": 2,
+    "endpoint_cap": 60,
+    "tech": 3,
+    "tech_cap": 30,
+    "missing_security_headers": 10,
+    "dynamic_content": 10,
+    "error_page": 50,
+    "server_error": 10,
+    "auth_surface": 10,
+    "object_id_param": 5,
+    "object_id_param_cap": 40,
+    "keyword": 15,
+    "keyword_cap": 45
+  },
+
+  "signals": {
+    "tls_issue": ["tls-expired", "tls-self-signed", "tls-mismatch", "tls-untrusted"],
+    "missing_security_headers": ["no-csp", "no-hsts", "no-xfo"],
+    "dynamic_content": ["dynamic", "cache-headers"]
+  },
+
+  "keywords": ["admin", "api", "dev", "staging", "stage", "internal", "beta", "graphql", "sso", "auth", "login",
+               "portal", "upload", "debug", "legacy", "old", "partner", "vendor", "jenkins", "grafana", "kibana"],
+
+  "multipliers": {
+    "eligibility": {"bounty": 1.0, "submit_only": 0.3, "ineligible": 0.0, "unknown": 0.6},
+    "max_severity": {"critical": 1.0, "high": 0.85, "medium": 0.6, "low": 0.35, "none": 0.0},
+    "max_severity_default": 0.8,
+    "payout": {"reference": 1000, "min": 0.5, "max": 1.5}
+  },
+
+  "dedupe": {"per_disclosed_report": 10, "cap": 40}
+}
