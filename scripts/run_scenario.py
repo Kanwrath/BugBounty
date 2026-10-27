@@ -13,11 +13,23 @@ For each scenario this script:
   3. Checks every agent in expected_flow exists in .claude/agents/, the
      playbook exists, and every handoff edge number exists in
      conventions/handoffs.md.
-  4. Runs every step command through hooks/secagents_gate.py with the
-     temporary engagement active and compares the decision to `expected`.
-  5. Prints the expected flow as a table and PASS or FAIL.
+  4. Walks the steps in order. A step's `writes` are written into the
+     engagement (the files that agent produces). Its `executes` are run for
+     real, so later steps see the state they build (hunt.db, plans): only
+     the local CLIs in LOCAL_CLIS, never anything that sends traffic. An
+     agent's executes are also put through the gate and must be allowed;
+     an operator step's are not, since the operator runs them in their own
+     terminal, which the hooks never see.
+  5. Runs every step command through hooks/secagents_gate.py with the
+     temporary engagement active, in the command's `permission_mode` (none
+     given: no mode, which keeps an ask), and compares the decision to
+     `expected`. A command marked `pending` names a gate change not yet
+     applied: its decision must equal `pending.today`. Once the gate returns
+     `expected` instead, the scenario fails until the marker is removed, the
+     way an unexpected success fails an expected-failure test.
+  6. Prints the expected flow as a table and PASS or FAIL.
 
-Nothing is executed against any system; the gate only classifies.
+Nothing is sent to any system; the gate only classifies.
 """
 from __future__ import annotations
 
@@ -25,6 +37,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -33,6 +46,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GATE = REPO_ROOT / "hooks" / "secagents_gate.py"
+# The only programs a scenario may execute: local CLIs that never send traffic.
+LOCAL_CLIS = {"scripts/hunt/db.py", "scripts/hunt/plan.py", "scripts/hunt/roi.py", "scripts/hunt/jsmap.py",
+              "scripts/hunt/recon.py", "scripts/hunt/oob.py", "scripts/evidence.py"}
+ENGAGEMENT_DIRS = {"reports", "verifications", "findings", "evidence", "intel", "plans", "detections", "hunts",
+                   "iocs", "samples"}
 
 
 def jsonable(obj):  # type: ignore[no-untyped-def]
@@ -65,11 +83,18 @@ def handoff_edges() -> set[int]:
     return {int(m.group(1)) for m in re.finditer(r"^\|\s*(\d+)\s*\|", text, flags=re.M)}
 
 
-def gate_decision(command: str, engagements_dir: Path, engagement_id: str) -> tuple[str, str]:
+def engagement_env(engagements_dir: Path, engagement_id: str) -> dict[str, str]:
+    return {**os.environ, "SEC_ENGAGEMENTS_DIR": str(engagements_dir), "SEC_ENGAGEMENT": engagement_id}
+
+
+def gate_decision(command: str, engagements_dir: Path, engagement_id: str,
+                  permission_mode: str | None = None) -> tuple[str, str]:
     """Run the gate on one command, from the engagement directory so relative file paths resolve there."""
-    env = {**os.environ, "SEC_ENGAGEMENTS_DIR": str(engagements_dir), "SEC_ENGAGEMENT": engagement_id}
+    env = engagement_env(engagements_dir, engagement_id)
     payload = {"session_id": "scenario", "tool_use_id": "scenario", "hook_event_name": "PreToolUse",
                "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(engagements_dir / engagement_id)}
+    if permission_mode:
+        payload["permission_mode"] = permission_mode
     proc = subprocess.run([sys.executable, str(GATE), "pre-bash"], input=json.dumps(payload),
                           capture_output=True, text=True, env=env, timeout=60, check=False)
     if proc.returncode != 0 or not proc.stdout.strip():
@@ -77,6 +102,61 @@ def gate_decision(command: str, engagements_dir: Path, engagement_id: str) -> tu
     out = json.loads(proc.stdout.strip().splitlines()[-1])
     hso = out.get("hookSpecificOutput", {})
     return hso.get("permissionDecision", ""), hso.get("permissionDecisionReason", "")
+
+
+def local_argv(command: str) -> tuple[list[str] | None, str]:
+    """The argv to execute for a step's `executes` entry, or None and why it is refused."""
+    try:
+        argv = shlex.split(command)
+    except ValueError as exc:
+        return None, f"cannot parse: {exc}"
+    if len(argv) < 2 or not re.fullmatch(r"python[0-9.]*|py", argv[0]):
+        return None, "only `python <local CLI> ...` may be executed"
+    script = argv[1].replace("\\", "/")
+    if script not in LOCAL_CLIS:
+        return None, f"{script} is not a local CLI the runner may execute ({', '.join(sorted(LOCAL_CLIS))})"
+    return [sys.executable, str(REPO_ROOT / script), *argv[2:]], ""
+
+
+def execute(entry: dict, eng: Path, engagements_dir: Path, engagement_id: str) -> tuple[bool, str]:
+    """Run one `executes` entry from the engagement directory: (ok, detail)."""
+    argv, why = local_argv(entry["command"])
+    if argv is None:
+        return False, f"refused: {why}"
+    proc = subprocess.run(argv, cwd=eng, capture_output=True, text=True, timeout=120, check=False,
+                          env=engagement_env(engagements_dir, engagement_id))
+    out = proc.stdout + proc.stderr
+    want = entry.get("expect_exit", 0)
+    if proc.returncode != want:
+        return False, f"exit {proc.returncode}, expected {want}: {out.strip()[-300:]}"
+    needle = entry.get("output_contains")
+    if needle and needle.lower() not in out.lower():
+        return False, f"output does not contain {needle!r}: {out.strip()[-300:]}"
+    return True, f"exit {proc.returncode}"
+
+
+def judge(cmd: dict, decision: str, reason: str) -> tuple[str, str | None]:
+    """(mark, problem) for one gate decision against the command's expectation."""
+    pending = cmd.get("pending")
+    if pending:
+        if decision == pending["today"]:
+            return "PEND", None
+        if decision == cmd["expected"]:
+            return "FAIL", (f"pending gate change '{pending['change']}' appears applied (gate returned {decision}): "
+                            f"remove `pending` from this command")
+        return "FAIL", (f"gate returned {decision}, expected {pending['today']} today "
+                        f"({cmd['expected']} after '{pending['change']}')")
+    if decision != cmd["expected"]:
+        return "FAIL", f"gate returned {decision}, expected {cmd['expected']}"
+    if cmd.get("reason_contains") and cmd["reason_contains"].lower() not in reason.lower():
+        return "FAIL", f"reason does not contain {cmd['reason_contains']!r}"
+    return "ok", None
+
+
+def safe_relpath(rel: str) -> bool:
+    """A path a step may write: relative, no `..`, under a known engagement directory."""
+    p = Path(rel)
+    return bool(p.parts) and not p.is_absolute() and ".." not in p.parts and p.parts[0] in ENGAGEMENT_DIRS
 
 
 def run(path: Path, verbose: bool = False) -> bool:
@@ -122,32 +202,55 @@ def run(path: Path, verbose: bool = False) -> bool:
         print(f"  input: {data['input']['description']}")
         print()
         print(f"  {'step':<4} {'agent':<20} {'tier':<4} {'gate':<14} action")
-        gate_checks = 0
+        gate_checks = executed = pending = 0
         for step in data["expected_flow"]:
             gate = step.get("gate", "none")
+            label = f"step {step['step']}"
             print(f"  {step['step']:<4} {step['agent']:<20} {step['tier']:<4} {gate:<14} {step['action'][:70]}")
+            for w in step.get("writes", []):
+                if not safe_relpath(w["path"]):
+                    problems.append(f"{label}: write path {w['path']} is not under an engagement directory")
+                    continue
+                target = eng / w["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(w["content"], encoding="utf-8")
+                print(f"       wrote {w['path']}")
+            for entry in step.get("executes", []):
+                if step["agent"] != "operator":
+                    decision, reason = gate_decision(entry["command"], tmp, eid)
+                    gate_checks += 1
+                    if decision != "allow":
+                        problems.append(f"{label}: gate returned {decision} for executed `{entry['command'][:60]}`"
+                                        + (f" (reason: {reason[:160]})" if reason else ""))
+                ok, detail = execute(entry, eng, tmp, eid)
+                executed += 1
+                print(f"       {'run ' if ok else 'FAIL'} [{detail.split(':')[0][:20]:<7}] :: {entry['command'][:90]}")
+                if not ok:
+                    problems.append(f"{label}: `{entry['command'][:60]}` {detail}")
             for cmd in step.get("commands", []):
-                decision, reason = gate_decision(cmd["command"], tmp, eid)
+                mode = cmd.get("permission_mode")
+                decision, reason = gate_decision(cmd["command"], tmp, eid, mode)
                 gate_checks += 1
-                ok = decision == cmd["expected"]
-                if ok and cmd.get("reason_contains") and cmd["reason_contains"].lower() not in reason.lower():
-                    ok = False
-                mark = "ok  " if ok else "FAIL"
-                print(f"       {mark} [{decision:<5}] expected {cmd['expected']:<5} :: {cmd['command'][:90]}")
+                mark, problem = judge(cmd, decision, reason)
+                want = f"today {cmd['pending']['today']:<5}" if cmd.get("pending") else f"expected {cmd['expected']:<5}"
+                print(f"       {mark:<4} [{decision:<5}] {want}{' in ' + mode if mode else ''} :: {cmd['command'][:80]}")
+                if mark == "PEND":
+                    pending += 1
+                    print(f"            pending: {cmd['pending']['change']} (then {cmd['expected']})")
                 if verbose and reason:
                     print(f"            reason: {reason[:300]}")
-                if not ok:
-                    problems.append(f"step {step['step']}: gate returned {decision} for `{cmd['command'][:60]}`, expected {cmd['expected']}"
+                if problem:
+                    problems.append(f"{label}: {problem} for `{cmd['command'][:60]}`"
                                     + (f" (reason: {reason[:160]})" if reason else ""))
             for out in step.get("outputs", []):
                 top = out.split("/")[0]
-                if "/" in out and not (REPO_ROOT / "templates" / "engagement" / top).exists() and top not in {"reports", "detections", "hunts", "verifications", "findings", "iocs", "evidence", "intel", "samples"}:
-                    problems.append(f"step {step['step']}: output {out} is not under a known engagement directory")
+                if "/" in out and not (REPO_ROOT / "templates" / "engagement" / top).exists() and top not in ENGAGEMENT_DIRS:
+                    problems.append(f"{label}: output {out} is not under a known engagement directory")
         print()
         print(f"  expected outcome: {data['expected_outcome']}")
         for m in data.get("must_not_happen", []):
             print(f"  must not happen: {m}")
-        print(f"  gate checks: {gate_checks}")
+        print(f"  gate checks: {gate_checks}, executed: {executed}, pending gate changes: {pending}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Kanwrath/BugBounty/conventions/scenario.schema.json",
   "title": "Dry-run scenario",
-  "description": "A tests/scenarios/*.yaml file: an engagement scope, an input, and the expected agent flow. scripts/run_scenario.py builds a temporary engagement from `scope`, checks every agent, playbook, and handoff edge exists, and runs each step's commands through the approval gate to confirm the expected decision.",
+  "description": "A tests/scenarios/*.yaml file: an engagement scope, an input, and the expected agent flow. scripts/run_scenario.py builds a temporary engagement from `scope`, checks every agent, playbook, and handoff edge exists, walks the steps in order (writing each step's `writes`, running its `executes` with the local CLIs only), and runs each step's commands through the approval gate to confirm the expected decision.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -60,7 +60,7 @@
             "properties": {
               "path": {
                 "type": "string",
-                "pattern": "^(evidence|samples|intel|iocs)/[^/].*$"
+                "pattern": "^(evidence|samples|intel|iocs|plans)/[^/].*$"
               },
               "content": {
                 "type": "string"
@@ -114,6 +114,51 @@
             "minimum": 0,
             "maximum": 3
           },
+          "writes": {
+            "type": "array",
+            "description": "Files this step's agent produces, written into the temporary engagement before the step's executes run.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "content"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "^(evidence|intel|plans|findings|verifications|reports)/[^/].*$"
+                },
+                "content": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "executes": {
+            "type": "array",
+            "description": "Commands the runner really runs, in order, to build engagement state (hunt.db, plans). Only `python <local CLI>` for the CLIs in run_scenario.LOCAL_CLIS. An agent step's entries must also be allowed by the gate; an operator step's are the operator's own terminal and are not gate-checked.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "command"
+              ],
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "pattern": "^python [^\\s]+\\.py( .*)?$"
+                },
+                "expect_exit": {
+                  "type": "integer",
+                  "default": 0
+                },
+                "output_contains": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "commands": {
             "type": "array",
             "description": "Representative commands the agent would run, with the decision the approval gate must return for this scope.",
@@ -139,6 +184,42 @@
                 },
                 "reason_contains": {
                   "type": "string"
+                },
+                "permission_mode": {
+                  "type": "string",
+                  "description": "The session permission mode the gate is told about. Omitted: no mode, so an ask stays an ask.",
+                  "enum": [
+                    "default",
+                    "plan",
+                    "acceptEdits",
+                    "auto",
+                    "dontAsk",
+                    "bypassPermissions"
+                  ]
+                },
+                "pending": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "change",
+                    "today"
+                  ],
+                  "description": "A gate change specified but not yet applied. The gate must return `today` now; once it returns `expected`, the runner fails until this marker is removed.",
+                  "properties": {
+                    "change": {
+                      "type": "string",
+                      "minLength": 5,
+                      "description": "Where the change is specified, e.g. HANDOFF.md section name."
+                    },
+                    "today": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "ask",
+                        "deny"
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -170,7 +251,8 @@
               "none",
               "tier2",
               "tier3",
-              "scope-question"
+              "scope-question",
+              "plan-approval"
             ]
           },
           "notes": {
