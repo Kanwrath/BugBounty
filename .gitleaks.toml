@@ -1,0 +1,22 @@
+# gitleaks configuration. Extends the default ruleset; only narrow,
+# documented false positives are allowlisted. Picked up automatically by the
+# pre-commit hook, the CI container scan, and `gitleaks detect --source .`.
+title = "BugBounty"
+
+[extend]
+useDefault = true
+
+# `sqlmap -u "<url>"` in agent prompts, playbooks, and scenarios trips the
+# curl-auth-user rule when the same table row also mentions curl. The URL is
+# an RFC 2606 .test example, not a credential. Both conditions must hold.
+[[allowlists]]
+description = "sqlmap -u <url> examples in team documentation are not curl credentials"
+condition = "AND"
+regexTarget = "line"
+regexes = ['''sqlmap -u ["']https?://[^"']+["']''']
+paths = [
+  '''^\.claude/agents/.*\.md$''',
+  '''^playbooks/.*\.md$''',
+  '''^tests/scenarios/.*\.yaml$''',
+  '''^tests/hooks/.*\.py$''',
+]

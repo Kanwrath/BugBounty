@@ -1,0 +1,28 @@
+# markdownlint configuration (used by markdownlint-cli2 locally and in CI).
+default: true
+
+# Long lines are fine in tables, commands, and agent prompts.
+MD013: false
+
+# Inline HTML is used for template comments.
+MD033: false
+
+# Agent files start with YAML frontmatter, templates start with tables.
+MD041: false
+
+# Allow the same heading text in sibling sections (every agent has "Never").
+MD024:
+  siblings_only: true
+
+# Bare URLs are fine in reference lists.
+MD034: false
+
+# Ordered lists use sequential numbers.
+MD029:
+  style: ordered
+
+# Trailing punctuation in headings (questions) is allowed.
+MD026: false
+
+# Table pipe alignment is cosmetic; templates use empty header cells on purpose.
+MD060: false

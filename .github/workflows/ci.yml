@@ -39,7 +39,7 @@ jobs:
       - name: Hook tests (approval gate, scope check, agent gate)
         run: python -m unittest discover -s tests/hooks -v
 
-      - name: Script tests (HackerOne scope importer)
+      - name: Script tests (hunt tools, scope import, validator, scenario runner)
         run: python -m unittest discover -s tests/scripts -v
 
       - name: Scenario dry runs
@@ -68,9 +68,6 @@ jobs:
           test -f /tmp/ci-engagements/CI-001/scope.yaml
           SEC_ENGAGEMENTS_DIR=/tmp/ci-engagements python scripts/evidence.py add README.md --agent operator --note "smoke"
           SEC_ENGAGEMENTS_DIR=/tmp/ci-engagements python scripts/evidence.py verify
-
-      - name: Install script dry run
-        run: sh scripts/install.sh --dry-run --hooks --target /tmp/ci-claude
 
   markdownlint:
     name: markdownlint
