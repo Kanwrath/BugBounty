@@ -1,8 +1,9 @@
 # Handoff: BugBounty build, 2026-10-27
 
 Read this, then `CLAUDE.md`, then `docs/architecture.md`. Everything below is
-verified against the working tree at the time of writing. Nothing is committed:
-the repository has `git init` on `main` and no commits.
+verified against the working tree at the time of writing. Phases 0 to 2 are
+committed on `main` (five commits, `5c3ee65` on top); Phase 4 is in the
+working tree, uncommitted, awaiting the operator's review.
 
 ## Where things stand
 
@@ -17,15 +18,15 @@ the repository has `git init` on `main` and no commits.
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
-| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py` | Not started |
+| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, 58 new script tests and 7 gate tests (3 expected-failure). Two gate entries are operator work: see "Phase 4 gate entries" |
 | 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, scenario, `validate.py` adjustments | Not started. `validate.py --strict` fails until this phase |
 | 6 | End-to-end dry run | Not started |
 
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 171 run: OK, 1 skipped, 15 expected failures (TestPlanEnvelope)
-python -m unittest discover -s tests/scripts    # 77 pass (38 seeded + 17 db + 13 plan + 9 authz_replay --plan)
+python -m unittest discover -s tests/hooks      # 178 run: OK, 18 expected failures (15 TestPlanEnvelope, 3 TestHuntScripts); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/scripts    # 135 pass (77 before Phase 4, + 1 db migration, 9 roi, 9 jsmap, 10 recon, 9 oob, 11 probe, 9 flow)
 python scripts/validate.py --strict             # fails, 23 errors: no agents, no playbooks, 1 scenario (expected until Phase 5)
 ```
 
@@ -154,6 +155,92 @@ markers, and remove one of the two budget increments for `authz_replay run
 send (`HuntDB.plan_sent(..., reserve=True)`), and the gate will charge
 the same cost on allow. Keeping only the gate's increment means the
 script's charge goes, but leave its `reserve` budget re-check in place.
+
+## Phase 4 gate entries (operator work)
+
+Phase 4 needs two small edits to `hooks/secagents_gate.py`. Neither changes
+a decision rule; both change which program a `scripts/hunt` command is
+classified as. The tests are written and marked expected-failure in
+`tests/hooks/test_gate.py` `TestHuntScripts`; both edits were simulated
+in-process (module patched, file untouched) and every assertion in the three
+tests passed.
+
+**1. `GATED_SCRIPTS` (about line 147).** Today:
+
+```python
+GATED_SCRIPTS = {"authz_replay": {"check", "-h", "--help"}}
+```
+
+After:
+
+```python
+GATED_SCRIPTS = {"authz_replay": {"check", "-h", "--help"},
+                 "probe": {"check", "-h", "--help"},
+                 "flow": {"check", "history", "-h", "--help"}}
+```
+
+Effect: `python scripts/hunt/probe.py run ...` becomes program `probe`
+(Tier 1, `--max-rate` checked against the cap, URL scope-checked) and
+`python scripts/hunt/flow.py run ...` program `flow` (Tier 2, `--requests`
+read as a request set, writes take the write tier, `--rate` checked).
+`tiers.json` already classifies both. Until this lands, both scripts refuse
+to send (`common.require_gate_sees`). The match is by basename, so any
+`python .../probe.py run` or `flow.py run` is gated, which errs safe.
+Then remove `@unittest.expectedFailure` from `test_probe_run_is_program_probe`
+and `test_flow_run_is_program_flow`, and `test_gate_interlock_refuses_without_gated_scripts`
+in `tests/scripts/test_hunt_probe.py` and `test_hunt_flow.py` will skip
+themselves (they check `GATED_SCRIPTS`).
+
+**2. `_is_local_repo_script` (about line 964).** Today only
+`scripts/<name>.py` for names in `LOCAL_REPO_SCRIPTS` counts, so quoted text
+given to `scripts/hunt/db.py` is pattern-matched: `db.py note add --body
+"replayed with curl -X POST ..."` is Tier 3. Add next to `LOCAL_REPO_SCRIPTS`:
+
+```python
+# Tier 0 tools under scripts/hunt/ (tiers.json hunt_scripts with tier 0).
+LOCAL_HUNT_SCRIPTS = {"db", "plan", "roi", "jsmap", "recon", "oob"}
+```
+
+and replace the function's final `return` with:
+
+```python
+    parts = args[i].replace("\\", "/").split("/")
+    if len(parts) >= 3 and parts[-3] == "scripts" and parts[-2] == "hunt" and parts[-1].endswith(".py"):
+        return parts[-1][:-3] in LOCAL_HUNT_SCRIPTS
+    return (len(parts) >= 2 and parts[-2] == "scripts" and parts[-1].endswith(".py")
+            and parts[-1][:-3] in LOCAL_REPO_SCRIPTS)
+```
+
+Then remove `@unittest.expectedFailure` from
+`test_quoted_text_given_to_hunt_scripts_is_data`. Hard stops still see the
+whole command (they run before the masking), and `probe` and `flow` are not
+in the set, so their arguments stay visible.
+
+One test per edit, one commit each, as `CLAUDE.md` asks. `flow` gains
+`"history"` in its exempt set because `flow.py history` only reads local
+files; `TestHuntScripts.test_local_tools_and_check_modes_are_tier0` covers it.
+
+## Phase 4: what the tools are, in one paragraph each
+
+- `roi.py score|explain`: scores assets from `hunt.db` with
+  `conventions/roi-weights.json`; `--dry-run` writes nothing.
+- `jsmap.py extract PATH --base-url URL [--write]`: maps saved bundles; never
+  fetches; secret locations become notes (type, file:line, sha256, length).
+- `recon.py start|ingest|status`: prints `subfinder`/`dnsx`/`httpx`/`katana`
+  commands, previews each through `decide_command`, ingests JSON output,
+  only in-scope hosts feed the next step. With the H1 boilerplate rule
+  "Automated scanners where the program policy forbids them" in
+  `roe.prohibited`, `httpx` and `katana` are skipped, the same rule
+  `plan.py` already applies to scanners in plans; remove or narrow that
+  line once the policy is read.
+- `oob.py token|command|ingest`: labels `h` + 11 characters under a base in
+  `roe.oob_domains`, table `oob_tokens`; `ingest` reads only new lines.
+- `probe.py check|run --url U --max-rate R`: at most 60 requests; stops at
+  429, challenge, 403 after a clean baseline, two 5xx, or two failures.
+- `flow.py check|run|history --requests F (--session N=C | --anonymous)`:
+  `# @capture name = json:a.b | header:H | regex:...`, `[[name]]` in path,
+  query, header values, body (never host); credential headers filled from a
+  capture are sent, session credential headers are not duplicated.
 
 ## Phase 2e: `authz_replay.py --plan`
 

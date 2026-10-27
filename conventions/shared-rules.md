@@ -72,8 +72,10 @@ in view (see the known limits in `docs/architecture.md`).
 - Anything that sends traffic to a target, in scope or not, uses a named tool
   the hooks classify: `curl`, `httpx`, `nuclei`, `ffuf`, `sqlmap`, the Burp
   `mcp__burp__send_*` tools, `cast` and `forge` for chains,
-  `interactsh-client` for callbacks, and `python scripts/authz_replay.py run`
-  for two-account authorization replays. Write the target literally.
+  `interactsh-client` for callbacks, `python scripts/authz_replay.py run`
+  for two-account authorization replays, `python scripts/hunt/flow.py run`
+  for multi-step flows, and `python scripts/hunt/probe.py run` for the
+  rate pre-flight. Write the target literally.
 - Python, Node, Ruby, Perl, PHP, and shell scripts are for local work only:
   parsing tool output, transforming files, building wordlists or request
   bodies, hashing. They never open a connection to a target, call an HTTP
@@ -81,10 +83,16 @@ in view (see the known limits in `docs/architecture.md`).
 - Never feed target-facing commands to a shell through a heredoc, a pipe,
   or a file (`bash <<EOF`, `sh -c "$(cat cmds.txt)"`). Run each command
   directly so the hooks see it.
-- `scripts/authz_replay.py` is the one repository script that sends target
-  traffic. The gate classifies its `run` subcommand as a Tier 2 tool and
-  reads its request set; use it as it is, never a copy or a modified
-  version.
+- `scripts/authz_replay.py`, `scripts/hunt/flow.py`, and
+  `scripts/hunt/probe.py` are the repository scripts that send target
+  traffic. The gate classifies their `run` subcommands as tools (Tier 2,
+  Tier 2, Tier 1) and reads the request sets; use them as they are, never a
+  copy or a modified version. `flow.py` and `probe.py` refuse to send until
+  the gate lists them (`hooks/README.md`, "Hunt tools").
+- `scripts/hunt/recon.py` and `scripts/hunt/oob.py` send nothing: they print
+  the scanner or `interactsh-client` command for you to run as written, then
+  read its output back. Run the printed command unchanged; a command
+  `recon.py` would not print (the gate's preview denied it) is not run.
 - If a task needs other scripted traffic (timing a race, say), stop and
   tell `hunt-lead`. The operator decides, and the work is expressed as
   gated tool commands where possible.

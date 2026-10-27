@@ -265,12 +265,21 @@ Each tool: Python standard library plus `requirements-dev.txt`, `--help`, a
 |---|---|---|
 | `db.py` | the engagement database CLI (section 3) | 0 |
 | `plan.py` | build, validate, dry-run, diff a plan; render the approval card | 0 |
-| `recon.py` | the Wildcard workflow as one gated tool: `subfinder`, `dnsx`, `httpx`, `katana`, passive sources, with the program user agent and the rate flag written literally so the gate still sees every scanner; consolidation between rounds; writes `assets`; skips scanner steps with a recorded reason where `roe.prohibited` forbids them | 1–2 |
+| `recon.py` | the Wildcard workflow as literal commands: `subfinder`, `dnsx`, `httpx`, `katana`, each printed with the program user agent and the rate flag for the agent to run where the gate sees it, then ingested; consolidation between steps (only in-scope hosts feed the next list); writes `assets` and `endpoints`; skips steps with a recorded reason where `roe.prohibited` or `allowed_tiers` rule them out; previews each command through the gate and withholds one it would deny | 0 (prints Tier 2 commands) |
 | `roi.py` | ROI scoring from `hunt.db` with weights in `conventions/roi-weights.json` (ars0n defaults, plus payout, eligibility, dedupe penalty) | 0 |
 | `jsmap.py` | endpoint, parameter, and secret-location extraction from saved bundles | 0 |
 | `flow.py` | multi-step request flow replay (`.http` sets with variables captured from earlier responses) under a plan, version history that never overwrites the recording; reuses `authz_replay.py`'s parser and sessions | 2 |
-| `oob.py` | wraps `interactsh-client` polling and correlates callbacks to request ids | 1 |
-| `probe.py` | Tier 1 WAF and rate-limit pre-flight with dry run | 1 |
+| `oob.py` | allocates per-request callback labels under `roe.oob_domains` (`oob_tokens` in `hunt.db`), prints the `interactsh-client` polling command, and correlates its output to request ids | 0 (prints a Tier 1 command) |
+| `probe.py` | WAF and rate-limit pre-flight: a slow GET ramp to one URL that stops at the first 429, challenge, or error streak; `check` prints the schedule | 1 |
+
+**Status (Phase 4): built and tested.** A tool never runs a scanner as a
+subprocess, because the gate could not see it; `recon.py` and `oob.py` print
+the commands instead. `flow.py` and `probe.py` send traffic themselves, so
+they are classified in `hooks/tiers.json` and refuse to send until
+`hooks/secagents_gate.py` `GATED_SCRIPTS` names them (an operator change
+specified in `HANDOFF.md`; `tests/hooks/test_gate.py` `TestHuntScripts`
+holds the expected-failure tests). `scripts/hunt/common.py` holds the shared
+scope, database, and gate-interlock helpers.
 
 Burp MCP sends (`mcp__burp__send_http1_request`) are the preferred path for
 single requests: the gate reads the request itself, and header values do not

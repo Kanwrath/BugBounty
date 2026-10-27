@@ -145,8 +145,8 @@ using the same classification as the gate.
 ## Authorization replay
 
 `scripts/authz_replay.py` replays a set of requests as each of your test
-accounts and compares the responses. It is the one repository script that
-sends target traffic, so the gate treats it as a tool:
+accounts and compares the responses. It sends target traffic, so the gate
+treats it as a tool (so are `flow.py` and `probe.py`; see "Hunt tools"):
 `python scripts/authz_replay.py run ...` (also `python3`, `py -3`, any path
 to the file) is program `authz_replay`, Tier 2 in `tiers.json`.
 
@@ -186,6 +186,39 @@ python scripts/authz_replay.py run --requests evidence/sets/idor.http --session 
 
 See the script's `--help` for the set format and how each response pair
 is marked (`candidate`, `enforced`, `review`, `inconclusive`).
+
+## Hunt tools (`scripts/hunt/`)
+
+`tiers.json` `hunt_scripts` records each tool's tier (the gate does not read
+that key; `TestHuntScripts` checks it).
+
+- **Tier 0, local only:** `db.py`, `plan.py`, `roi.py`, `jsmap.py`,
+  `recon.py`, `oob.py`. As `python scripts/hunt/<tool>.py ...` they are
+  Tier 0 python commands. `recon.py` and `oob.py` print scanner and
+  `interactsh-client` commands rather than running them, so each printed
+  command meets the gate on its own (`recon.py` previews it through
+  `decide_command` first and withholds one the gate would deny).
+- **`probe.py run`:** program `probe`, Tier 1 (`tier1_programs`), rate flag
+  `--max-rate` (`rate_limit_flags`; required when the scope sets a cap).
+- **`flow.py run`:** program `flow`, Tier 2 (`tier2_programs`), request set
+  `--requests` (`target_file_flags`, read like `authz_replay`'s, so its write
+  requests take the write tier), rate flag `--rate`.
+- `check`, `history`, and `--help` stay Tier 0 when they come first after the
+  script name, as with `authz_replay`.
+
+**Pending operator change.** The gate maps `python scripts/hunt/probe.py run`
+to program `probe` (and `flow.py` to `flow`) only when `GATED_SCRIPTS` in
+`secagents_gate.py` lists them. Until then those commands are Tier 0 python
+commands, and both scripts refuse to send: before the first request they
+run the gate's `classify()` on their own command line and stop unless it
+returns their program at their tier. The edit, and a second one that makes
+quoted arguments to the Tier 0 `scripts/hunt` tools data (today
+`db.py note add --body "...curl -X POST..."` classifies as Tier 3), are in
+`HANDOFF.md` ("Phase 4 gate entries").
+
+Classifying `flow` as a Tier 2 program also catches any other binary named
+`flow` (the Flow JavaScript type checker, for one), which then needs a
+declared target; run that through `npx flow` (program `npx`, Tier 0).
 
 ## Target extraction
 

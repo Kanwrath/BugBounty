@@ -64,6 +64,45 @@ All notable changes to this project are documented here. The format follows
 - `tests/hooks/test_gate.py` `TestPlanEnvelope`: the fifteen envelope and
   standing-approval cases from `HANDOFF.md`, marked expected-failure with the
   specification as the docstring.
+- Phase 4, hunt tools under `scripts/hunt/`, each with `--help`, a check or
+  dry-run mode, its own scope checks, and tests with fake data:
+  - `roi.py` (`score`, `explain`): ROI scores from `hunt.db` with weights in
+    the new `conventions/roi-weights.json` (ars0n Wildcard factors plus
+    keywords, authentication surface, object-id parameters, eligibility,
+    severity, payout, and a dedupe penalty from `intel/program.json`);
+    anything not in scope in both `hunt.db` and `scope.yaml` scores 0.
+  - `jsmap.py` (`extract`): routes, methods, parameters, object-id
+    parameters, GraphQL operations, and secret locations (type, sha256,
+    length, never the value) from saved bundles and source maps; `--write`
+    records in-scope endpoints only.
+  - `recon.py` (`start`, `ingest`, `status`): the Wildcard workflow
+    (`subfinder`, `dnsx`, `httpx`, `katana`) as printed commands with the
+    user agent and rate flag, previewed through the gate; consolidation
+    between steps; `roe.prohibited` and `allowed_tiers` skips with reasons.
+  - `oob.py` (`token`, `command`, `ingest`): callback labels under
+    `roe.oob_domains`, the `interactsh-client` command, and correlation of
+    interactions to request ids.
+  - `probe.py` (`check`, `run`): a slow GET ramp to one URL that stops at a
+    429, a WAF challenge, a new 403, or an error streak, and reports a rate
+    for the plan.
+  - `flow.py` (`check`, `run`, `history`): multi-step flows with `# @capture`
+    and `[[name]]` placeholders, one actor, under `--plan` with the budget
+    charged first; recordings filed by hash and runs versioned, captured
+    values redacted from evidence.
+  - `common.py`: shared scope, database, gate-preview, and gate-interlock
+    helpers.
+- `hooks/tiers.json`: `flow` (Tier 2, request set, `--rate`) and `probe`
+  (Tier 1, `--max-rate`) classified, with impact text, and a `hunt_scripts`
+  record of every tool's tier.
+- `scripts/hunt/db.py`: schema version 2 with table `oob_tokens`; `init`
+  migrates an older `hunt.db`.
+- `scripts/authz_replay.py`: `check_test_plan(..., tool=)` and
+  `resolve_sessions(..., min_sessions=)` so `flow.py` reuses them.
+- `tests/hooks/test_gate.py` `TestHuntScripts`: tier records, Tier 0 check
+  modes, `recon.py`'s printed commands against the gate, and three
+  expected-failure tests for the pending gate entries.
+- `conventions/shared-rules.md` section 2, `hooks/README.md` "Hunt tools",
+  and `docs/architecture.md` section 6 describe the tools.
 
 ### Security
 
@@ -79,3 +118,9 @@ All notable changes to this project are documented here. The format follows
   `authz_replay run --plan`, and the script charges the same sends itself;
   remove one of the two increments in the same change, or budgets are
   counted twice (safe direction: plans run out early).
+- `python scripts/hunt/probe.py run` and `python scripts/hunt/flow.py run`
+  are Tier 0 python commands to the gate until `GATED_SCRIPTS` in
+  `hooks/secagents_gate.py` lists `probe` and `flow` (operator change,
+  `HANDOFF.md` "Phase 4 gate entries"). Both scripts therefore refuse to
+  send: each runs the gate's `classify()` on its own command line and stops
+  unless the gate would see it as its program at its tier.
