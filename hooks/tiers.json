@@ -64,7 +64,7 @@
     "nmap", "masscan", "zmap", "rustscan", "unicornscan", "naabu", "nping",
     "nuclei", "nikto", "wpscan", "joomscan", "droopescan", "cmsmap", "retire",
     "ffuf", "gobuster", "dirb", "dirbuster", "dirsearch", "feroxbuster", "wfuzz", "kiterunner", "kr", "arjun", "paramspider", "x8",
-    "sqlmap", "commix", "xsstrike", "dalfox", "xsser", "ssrfmap", "tplmap", "jwt_tool", "jwt-tool", "nosqlmap", "authz_replay",
+    "sqlmap", "commix", "xsstrike", "dalfox", "xsser", "ssrfmap", "tplmap", "jwt_tool", "jwt-tool", "nosqlmap", "authz_replay", "flow",
     "arachni", "zap", "zaproxy", "zap-baseline", "zap-full-scan", "zap-api-scan", "burpsuite", "burp", "skipfish", "w3af", "wapiti", "vega",
     "nessuscli", "nessusd", "openvas", "gvm-cli", "gvm-start", "greenbone",
     "enum4linux", "enum4linux-ng", "smbmap", "smbclient", "rpcclient", "ldapsearch", "ldapdomaindump", "windapsearch", "nbtscan", "nbtstat",
@@ -99,7 +99,7 @@
     "ssh-keyscan", "showmount", "finger", "rpcinfo",
     "aws", "gcloud", "az", "kubectl", "oc", "helm", "doctl", "linode-cli", "flyctl", "wrangler",
     "wscat", "websocat", "grpcurl", "grpc_cli",
-    "cast", "adb", "interactsh-client",
+    "cast", "adb", "interactsh-client", "probe",
     "mysql", "psql", "sqlcmd", "redis-cli", "mongosh", "mongo", "cqlsh", "ldapwhoami",
     "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "test-netconnection", "tnc", "resolve-dnsname", "test-connection",
     "s3cmd", "rclone", "smbget",
@@ -175,7 +175,8 @@
     "arjun": {"-i": "list"},
     "sqlmap": {"-m": "list", "-r": "request"},
     "ffuf": {"-request": "request"},
-    "authz_replay": {"--requests": "request_set"}
+    "authz_replay": {"--requests": "request_set"},
+    "flow": {"--requests": "request_set"}
   },
   "target_file_max_bytes": 1048576,
   "target_file_max_entries": 20000,
@@ -214,7 +215,9 @@
     "nikto": {"delay_seconds": ["-Pause"], "default_threads": 1, "default": "as fast as the target answers"},
     "wpscan": {"delay_ms": ["--throttle"], "threads": ["-t", "--max-threads"], "default_threads": 5, "default": "unlimited (5 threads)"},
     "dirb": {"delay_ms": ["-z"], "default_threads": 1, "default": "as fast as the target answers"},
-    "authz_replay": {"per_second": ["--rate"], "default": "1/s"}
+    "authz_replay": {"per_second": ["--rate"], "default": "1/s"},
+    "flow": {"per_second": ["--rate"], "default": "1/s"},
+    "probe": {"per_second": ["--max-rate"], "default": "none: --max-rate is required"}
   },
 
   "implicit_target_programs": {
@@ -269,6 +272,11 @@
     "forge": "compiles and tests locally; --broadcast sends the script's transactions to the RPC",
     "adb": "commands to your own attached test device or emulator",
     "interactsh-client": "registers with and polls your own interactsh server for callbacks",
-    "authz_replay": "sends every request in the replay set once per session (owner, other test accounts, anonymous if asked), sequentially at --rate; write requests repeat once per session"
-  }
+    "authz_replay": "sends every request in the replay set once per session (owner, other test accounts, anonymous if asked), sequentially at --rate; write requests repeat once per session",
+    "flow": "sends the recorded flow once, in order, as one test account or anonymously, at --rate; captured values from responses go into later requests; write requests are sent once",
+    "probe": "a slow ramp of identical GET or HEAD requests to one URL, at most 60, stopping at the first 429, WAF challenge, or error streak"
+  },
+
+  "_hunt_scripts_comment": "Tier of each scripts/hunt tool, for the record and for tests/hooks/test_gate.py TestHuntScripts. Tools at tier 0 only read and write local files (recon.py and oob.py print scanner and interactsh-client commands for you to run; those keep their own tiers). flow and probe send traffic: they are classified as their own program only when hooks/secagents_gate.py GATED_SCRIPTS lists them (operator change, HANDOFF.md), and they refuse to send until it does. The gate does not read this key.",
+  "hunt_scripts": {"db": 0, "plan": 0, "roi": 0, "jsmap": 0, "recon": 0, "oob": 0, "probe": 1, "flow": 2}
 }
