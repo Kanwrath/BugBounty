@@ -1,0 +1,81 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Repository seeded from Kanwrath_SecAgents: the approval gate
+  (`hooks/secagents_gate.py`, `tiers.json`, TLD list, shims, 156 tests), the
+  scope, finding, verification, state, and scenario schemas, the engagement
+  template, the HackerOne submission template, and the scripts `evidence.py`,
+  `authz_replay.py`, `h1_scope.py`, `new_engagement.py`, `scope_filter.py`,
+  `run_scenario.py`, `validate.py` with their tests.
+- The hunt roster registered in every enum and list: `hunt-lead`,
+  `program-analyst`, `surface-mapper`, `app-mapper`, `hunt-planner`,
+  `authz-tester`, `auth-tester`, `logic-tester`, `injection-tester`,
+  `client-tester`, `triage-verifier`, `report-drafter`. The verifier const is
+  `triage-verifier`; the state lead is `hunt-lead`.
+- `docs/architecture.md`: the Phase 0 design (data layer, approval stack,
+  roster, tooling, ordered gate changes, accuracy mechanisms, risk table,
+  phases, open decisions).
+- `scripts/hunt/db.py`: the engagement database CLI over a per-engagement
+  SQLite file `hunt.db`. Ids (`F-`, `T-`, `P-`, `H-`) and timestamps are
+  allocated inside a transaction; assets, endpoints, auth models, hypotheses,
+  tasks, plans, tests, findings, approvals, events, and notes; `plan register`
+  records a plan file's SHA-256, `plan approve` is operator-run and appends to
+  `approvals.log`, `plan check` fails on a hash mismatch or a spent request
+  budget; `status`, `next`, `calibration`; atomic exports of `state.json`
+  (schema violations reported, `--strict` fails), `timeline.md`, and
+  `findings/index.json`; `import` of a legacy engagement; read-only `query`.
+  17 tests in `tests/scripts/test_hunt_db.py`, including concurrent
+  allocation from eight processes.
+- `conventions/shared-rules.md`: section 2 gains "Plans are the unit of
+  approval".
+- Phase 2, plans: `conventions/plan.schema.json` (id, engagement,
+  hypotheses, envelope with hosts, methods without `DELETE`, accounts,
+  anonymous, rate, `max_requests`, payload classes, tools, OOB, time box;
+  stop conditions, dry run, cleanup) and `plans/P-001.example.yaml` with fake
+  data.
+- `scripts/hunt/plan.py`: `new` (id from `hunt.db`), `validate` (schema,
+  `scope.yaml`, and `hunt.db`: a plan can only narrow scope), `dry-run`
+  (fills request counts, hosts, writes, and SHA-256 from each request set),
+  `card` (the approval card), `diff`, and `check`. 13 tests in
+  `tests/scripts/test_hunt_plan.py`.
+- `autonomy.standing_approvals` in `conventions/scope.schema.json` and the
+  engagement template: operator-written read-only classes (methods, hosts,
+  accounts, rate, tools) that will need no plan. Schema only; the gate does
+  not read it yet.
+- `scripts/authz_replay.py --plan P-NNN` for `check` and `run`: refuses
+  unless the plan is approved and unchanged in `hunt.db` and its envelope
+  covers the run (tools, hosts, methods, accounts, anonymous, rate, remaining
+  budget, time box); `run` charges its sends to the plan before the first
+  one and records the plan id in `results.json` and `summary.md`. `check
+  --plan` stays Tier 0. 9 tests in `tests/scripts/test_authz_replay.py`
+  and one assertion in the gate's `TestAuthzReplay`.
+- `scripts/hunt/db.py`: `HuntDB(..., readonly=True)` for callers that only
+  check, and `HuntDB.plan_sent(..., reserve=True)`, which re-checks approval
+  and budget in the same transaction as the increment; `plan sent` uses it.
+- `hooks/README.md`: "Plans and standing approvals" section and the
+  `authz_replay --plan` behaviour.
+- `tests/hooks/test_gate.py` `TestPlanEnvelope`: the fifteen envelope and
+  standing-approval cases from `HANDOFF.md`, marked expected-failure with the
+  specification as the docstring.
+
+### Security
+
+- The gate's plan-envelope step and standing approvals (Phase 2d,
+  `docs/architecture.md` section 4.2) are specified in `HANDOFF.md` and **not
+  implemented**. `hooks/secagents_gate.py` does not read `hunt.db` or
+  `autonomy.standing_approvals`; every Tier 2 command is still asked in
+  Manual and plan modes and denied in other modes, plan or no plan. An
+  approved plan therefore grants nothing at the gate yet. The operator
+  applies the change by hand; until then `TestPlanEnvelope` stays
+  expected-failure.
+- When the gate step lands it charges `requests_sent` for an allowed
+  `authz_replay run --plan`, and the script charges the same sends itself;
+  remove one of the two increments in the same change, or budgets are
+  counted twice (safe direction: plans run out early).

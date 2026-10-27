@@ -1,0 +1,227 @@
+# Handoff: BugBounty build, 2026-10-27
+
+Read this, then `CLAUDE.md`, then `docs/architecture.md`. Everything below is
+verified against the working tree at the time of writing. Nothing is committed:
+the repository has `git init` on `main` and no commits.
+
+## Where things stand
+
+| Phase | Deliverable | State |
+|---|---|---|
+| 0 | `docs/architecture.md` design; decisions 1 to 4 | **Approved by the operator** as recommended |
+| 1 | `scripts/hunt/db.py` (hunt.db CLI), `tests/scripts/test_hunt_db.py` | **Done**, 17 tests pass |
+| 2a | `conventions/plan.schema.json`, `plans/P-001.example.yaml` | **Done** |
+| 2b | `scripts/hunt/plan.py` (new, validate, dry-run, card, diff, check), `tests/scripts/test_hunt_plan.py` | **Done**, 13 tests pass |
+| 2c | `autonomy.standing_approvals` in `conventions/scope.schema.json` and the template comment | **Done** (schema only; gate does not read it yet) |
+| 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | Tests **done**: `TestPlanEnvelope`, 15 cases, expected-failure. Gate code **not done. Operator work.** See "Gate change" below |
+| 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
+| 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
+| 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
+| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py` | Not started |
+| 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, scenario, `validate.py` adjustments | Not started. `validate.py --strict` fails until this phase |
+| 6 | End-to-end dry run | Not started |
+
+Test status right now:
+
+```bash
+python -m unittest discover -s tests/hooks      # 171 run: OK, 1 skipped, 15 expected failures (TestPlanEnvelope)
+python -m unittest discover -s tests/scripts    # 77 pass (38 seeded + 17 db + 13 plan + 9 authz_replay --plan)
+python scripts/validate.py --strict             # fails, 23 errors: no agents, no playbooks, 1 scenario (expected until Phase 5)
+```
+
+## Why the gate change is operator work
+
+Two attempts in the predecessor repository and one in this session to edit
+`hooks/secagents_gate.py`'s decision logic were stopped mid-response by a
+safety classifier. `CLAUDE.md` therefore says gate changes are small,
+test-first increments, and an interrupted edit is left as a described test, not
+retried. The gate is 1,831 lines and is the safety-critical path; the operator
+applies the change below by hand, with the tests written first.
+
+## Gate change: plan envelope and standing approvals (Phase 2d), as a specification
+
+Where: `decide_command()` in `hooks/secagents_gate.py`, after the Tier 2/3
+checks for undeclared targets, missing literal target, test window, and shell
+variables have passed, and before the lab-autonomous check and the Tier 2 ask.
+Nothing before that point changes: hard stops, out-of-scope denial, tier not
+allowed, missing user agent, rate over cap, undeclared target, window, and
+variables all still deny or ask first.
+
+Inputs available at that point: `scope` (add `standing` from
+`autonomy.standing_approvals`), `inside` (in-scope target values), `targets`
+(with kind and host), `cls["programs"]`, `target_files` (request-set notes
+with `entries` and `writes`), the command string, `payload["tool_name"]`
+(Burp sends arrive as a rewritten `curl` with tool name `mcp__burp__send_*`),
+and the raised `tier`.
+
+Plan source: `scope.path / "hunt.db"`, table `plans`, rows with
+`status = 'approved'`, columns `id, path, sha256, envelope (JSON), requests_sent,
+approved_at`. Read with `sqlite3` from the standard library. Verify the file at
+`path` (relative to the engagement directory) still hashes to `sha256`; a
+mismatch means the plan is not approved.
+
+An explicit `--plan P-NNN` in the command (regex `--plan[= ](P-\d{3,})`) pins
+the match to that plan only. If the pinned plan does not cover the command,
+fall through to the normal ask or deny with the reason appended; never fall
+back to another plan.
+
+A plan **covers** a command when all of these hold:
+
+1. Every in-scope target's host matches an envelope host: exact hostname, or
+   the host of an envelope URL prefix (and for URL targets, the target starts
+   with the prefix).
+2. Method: the command is a write (the tier was raised by a scope-sensitive
+   write pattern, or `target_files` carries `writes > 0`) only if the envelope
+   `methods` include a write method. Any command text matching
+   `-X\s*DELETE|--request[= ]DELETE|^DELETE\b` (in a request set) is never
+   covered.
+3. Tools: every program in `cls["programs"]` that is not a Tier 0 program is in
+   envelope `tools`. For a Burp send, the required token is `burp_send`.
+4. Accounts: for `authz_replay`, every `--session NAME=CRED` credential is in
+   envelope `accounts`, and `--anonymous` requires envelope `anonymous: true`.
+   Other tools cannot be checked for accounts; skip.
+5. Rate: `check_rate_limits(command, tiers, envelope.max_rate_per_second)`
+   returns no violations for rate-capable programs.
+6. Budget: cost is `entries × sessions` for a request set (sessions = number of
+   `--session` flags plus one if `--anonymous`), else 1. Cost must be at or
+   under `max_requests - requests_sent`.
+7. Time box: if `time_box_minutes` is set, `approved_at + time_box` is in the
+   future.
+
+On cover: increment `requests_sent` by the cost inside `BEGIN IMMEDIATE`,
+return `allow`, and log `{"decision": "allow", "reason": "plan envelope",
+"plan": id, "cost": n}`. Because the response is `allow`, `require_human()`
+does not turn it into a deny in auto mode; that is the intended effect
+(decision 1, approved).
+
+A **standing approval** (`scope.yaml autonomy.standing_approvals[]`) covers a
+command the same way with these differences: no database, no budget, no time
+box; writes are never covered; `tools` empty means any program in
+`user_agent_programs`; `accounts` is checked only for `authz_replay`. Log
+`"reason": "standing approval", "standing": name`.
+
+Tests to write first, in a new class `TestPlanEnvelope(GateTestBase)` with a
+bounty scope that has `max_requests_per_second: 10`, `write_request_tier: 2`,
+two credentials, and `hunt.db` created in `setUp` through `scripts/hunt/db.py`
+(subprocess), with a plan file registered and approved by the CLI. Send the
+payload with `"permission_mode": "auto"` so the test proves the auto-mode
+allow:
+
+1. In-envelope `authz_replay run --plan P-001` → `allow`; log carries the plan
+   id; `requests_sent` grew by entries × sessions.
+2. Same command, no `--plan`, no approved plan → `deny` (today's behaviour).
+3. Host outside the envelope → `deny` in auto, `ask` in default mode.
+4. Write set (`PATCH`) under a GET-only envelope → not covered.
+5. `--rate 5` over an envelope rate of 2 → not covered.
+6. Budget exhausted (`db.py plan sent P-001 --count 40`) → not covered.
+7. Plan file edited after approval → not covered (hash).
+8. Plan registered but not approved → not covered.
+9. `nuclei` under an authz-only envelope → not covered.
+10. `--session C=account-c` not in envelope accounts → not covered.
+11. Pinned `--plan P-002` that does not cover, while P-001 would → not covered.
+12. Burp `send_http1_request` GET inside the envelope → `allow` in auto mode;
+    a PUT → not covered.
+13. Out-of-scope host written into an approved plan file by hand → still
+    `deny` (hard stop ordering unchanged).
+14. Standing approval: `httpx -rl 2` GET to a listed host → `allow` in auto;
+    `curl -X POST` to the same host → not covered.
+15. `time_box_minutes: 5` with `approved_at` set six minutes in the past → not
+    covered.
+
+Until the change lands, mark the tests `@unittest.expectedFailure` with this
+section as the docstring, so the suite stays green and the specification is
+executable.
+
+**Written** (`tests/hooks/test_gate.py` `TestPlanEnvelope`, scope
+`PLAN_SCOPE`). Two choices made there that the gate change must meet:
+
+- Most "not covered" cases are today's behaviour, and an expected-failure
+  test that passes counts as an unexpected success and fails the suite.
+  Each case therefore first asserts an in-envelope control command is
+  allowed in auto mode (that is what fails today), then the negative.
+  Verified: with the controls stubbed out, every negative passes today,
+  so each one reaches the envelope step (ask in default mode).
+- Case 11 expects the appended reason to contain `plan P-002 does not
+  cover`. Case 12's Burp GET is Tier 1 and allowed today without a plan;
+  the case adds an approved P-002 with `PUT` and `burp_send` and expects
+  the PUT allowed with cost 1. Case 13 registers the out-of-scope host
+  through the CLI rather than hand-editing an approved file (an edit would
+  fail on the hash first).
+
+When the change lands: remove the fifteen `@unittest.expectedFailure`
+markers, and remove one of the two budget increments for `authz_replay run
+--plan`. The script already charges `requests × sessions` before its first
+send (`HuntDB.plan_sent(..., reserve=True)`), and the gate will charge
+the same cost on allow. Keeping only the gate's increment means the
+script's charge goes, but leave its `reserve` budget re-check in place.
+
+## Phase 2e: `authz_replay.py --plan`
+
+**Done** as below, with two differences: the envelope is checked too
+(tools, hosts, methods, accounts, anonymous, rate, remaining budget, time
+box), and `run` charges the budget **before** the first send, in the same
+transaction as a re-check of approval and budget, so two parallel runs
+cannot both spend the last of it and a crash over-charges rather than
+under-charges. The original brief:
+
+Add `--plan P-NNN` to both `check` and `run` (in `main()`, argument block at
+about line 486). In `build_plan()`, when `--plan` is given: open
+`scope.path / "hunt.db"` read-only, require the row to be `approved` and the
+file hash to match (reuse the check in `scripts/hunt/db.py HuntDB.plan_check`,
+imported by path as `plan.py` does with `_load_hunt_db_module()`), and refuse
+otherwise with `Refused`. In `run()`, add `"plan": args.plan` to `summary`
+(about line 444) and after the loop call the CLI's `plan sent` increment
+(or write the `tests` rows through `HuntDB`) so budgets stay honest even when
+the gate's envelope step is not yet in place. The gate test
+`test_check_and_help_are_local` must keep passing: `check --plan` stays
+Tier 0.
+
+## Phase 2f: docs still to touch
+
+- `hooks/README.md`: a "Plans and standing approvals" section (decision logic
+  line: `inside an approved plan envelope or a standing approval → allow,
+  logged, every mode`).
+- `CHANGELOG.md`: Phase 2 entries (schema, plan.py, standing approvals,
+  example plan, tests), and a "Security" note that the envelope step is
+  specified in `HANDOFF.md` and not yet implemented.
+- `docs/architecture.md` section 4.2: add "status: specified, not implemented"
+  until the gate change lands.
+
+## How to continue (commands)
+
+```bash
+cd C:\dev\claude-projects\BugBounty
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests/hooks
+python -m unittest discover -s tests/scripts
+python scripts/hunt/db.py --help
+python scripts/hunt/plan.py --help
+```
+
+Try the plan lifecycle on a throwaway engagement (fake data) by following
+`tests/scripts/test_hunt_plan.py::TestLifecycle` step by step; it is the
+reference walkthrough.
+
+## Rules that bind whoever continues
+
+- `CLAUDE.md` in full. Engagement data never enters the repository; example
+  data is RFC 5737 and `.test`.
+- Commit only when the operator asks; Conventional Commits; no AI attribution.
+- Gate edits: one behaviour, one test, one commit; an interrupted edit stays a
+  described expected-failure test.
+- Agent prompts (Phase 5): under about 1,200 words, cite
+  `conventions/shared-rules.md`, name tools, entry and exit criteria,
+  definition of done, uncertainty section. Registration list is in `CLAUDE.md`.
+- The operator runs infrastructure and release commands themselves; give exact
+  commands one at a time and wait for output.
+
+## Pointers
+
+- Original brief: `operator/bounty-rearchitecture-brief.md` in the
+  predecessor repository's gitignored engagement directory (the engagement
+  is not named here; engagement and program names stay out of this
+  repository).
+- Predecessor repository (source of the seeded files, branch
+  `feat/bug-bounty-profile` with uncommitted work the operator owns):
+  `C:\dev\claude-projects\Mythos_Security_Agents\Kanwrath_SecAgents`
+- Reference design: https://github.com/R-s0n/ars0n-framework-v2

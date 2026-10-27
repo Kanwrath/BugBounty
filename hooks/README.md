@@ -1,0 +1,326 @@
+# hooks/
+
+Mechanical enforcement of `conventions/shared-rules.md`. The agents are told
+the rules; these hooks make sure the rules hold even when an agent gets it
+wrong or is manipulated by something it read.
+
+| File | Role |
+|---|---|
+| `secagents_gate.py` | The gate. One script, five hook modes plus a `classify` mode for manual checks. |
+| `tiers.json` | Tunable classification: programs and patterns per tier, hard stops, third-party hosts, impact text. |
+| `run-hook.sh` | Shim invoked by `.claude/settings.json`. Finds Python 3 and runs the gate. Works under Git Bash on Windows. |
+| `run-hook.ps1` | Same shim for PowerShell callers. |
+
+## Wiring (`.claude/settings.json`)
+
+| Event | Matcher | Mode | What it does |
+|---|---|---|---|
+| `PreToolUse` | `Bash\|PowerShell` | `pre-bash` | Classifies the command, extracts targets, checks `scope.yaml`, returns `allow`, `ask`, or `deny`. Logs to `approvals.log`. |
+| `PostToolUse` | `Bash\|PowerShell` | `post-bash` | Appends an `executed` record for every Tier 1+ command that ran. |
+| `PreToolUse` | `WebFetch` | `webfetch` | Denies fetches of `out_of_scope` hosts; logs fetches of in-scope hosts; asks when `roe.required_user_agent` is set, because WebFetch cannot send it. |
+| `PreToolUse` | `mcp__burp__.*` | `mcp` | Gates Burp Suite MCP tools. `send_http1_request` and `send_http2_request` are rewritten as an equivalent `curl` and decided like one; Repeater and Intruder staging is refused for out-of-scope hosts; config editing and Collaborator payloads are denied. |
+| `PreToolUse` | `Agent` | `agent` | Refuses to start a team agent when no engagement is active or `scope.yaml` fails its schema. |
+| `SubagentStart` | (all) | `subagent-start` | Injects the active scope summary into every team agent's context. |
+
+An `ask` from the gate is only an approval if a person sees it, and some
+permission modes can answer it without you (a live test in `auto` mode
+resolved a gate `ask` with no prompt). The gate therefore reads the
+payload's `permission_mode` and turns every `ask` into a `deny` unless the
+mode is listed in `tiers.json` `prompting_permission_modes` (default:
+`default`, shown as Manual, and `plan`). Run engagement sessions in Manual
+mode to approve Tier 2 and 3 work. A `deny` holds in every mode, and an
+`allow` from the gate does not bypass deny rules elsewhere.
+
+## Decision logic
+
+```text
+hard stop pattern ──────────────────────────────► deny
+tier 0 ─────────────────────────────────────────► allow (not logged)
+no active engagement ── tier 1 ► ask ── tier 2+ ► deny
+chain tool aimed only at a local node ──────────► allow (tier 0)
+any target in out_of_scope (incl. app, contract) ► deny
+tier not in autonomy.allowed_tiers ─────────────► deny
+HTTP tool to in-scope host without
+  roe.required_user_agent text ─────────────────► deny
+scanner to in-scope host with no rate flag, or
+  a rate over roe.max_requests_per_second ──────► deny
+tier 1: all targets in scope or third party
+        and 1 in autonomous_tiers ──────────────► allow
+        undeclared host or no literal target ───► ask
+tier 2/3: undeclared target ────────────────────► deny
+          no literal in-scope target ───────────► deny
+          outside roe.test_windows ─────────────► deny
+          sandbox pattern, sandbox not declared ► deny
+          shell variables in the command ───────► ask
+          environment lab and tier autonomous ──► allow
+          otherwise ────────────────────────────► ask (command, targets, impact, window)
+```
+
+Tier 3 prompts say explicitly that approving delegates execution to the
+agent. To keep Tier 3 in your own hands, deny the prompt, run the command
+yourself, and tell the agent it is done.
+
+## Plans and standing approvals
+
+**Status: specified, not implemented.** The gate does not read `hunt.db` or
+`autonomy.standing_approvals` yet. The step is specified in `HANDOFF.md`
+("Gate change") with fifteen tests in `tests/hooks/test_gate.py`
+`TestPlanEnvelope`, marked expected-failure until the operator applies the
+change by hand. Until then every Tier 2 command is asked or denied as in the
+decision logic above, plan or no plan.
+
+The unit of approval is a test plan (`engagements/<id>/plans/P-NNN.yaml`,
+`conventions/plan.schema.json`). The operator approves it at the CLI with
+`python scripts/hunt/db.py plan approve P-NNN --by <name>`, which records the
+file's SHA-256, the envelope, and the time in `hunt.db` and appends to
+`approvals.log`. Approval in chat is not approval. When implemented, the gate
+adds one step after the window and shell-variable checks and before the
+lab-autonomous check:
+
+```text
+tier 2/3, every earlier check passed:
+  inside an approved plan envelope or a standing approval ► allow, logged, every mode
+  otherwise ─────────────────────────────────────────────► ask (Manual, plan) / deny (other modes)
+```
+
+A plan covers a command when the plan is `approved` and its file still
+hashes to the approved SHA-256, and every target host, the method (writes
+only if the envelope lists a write method; `DELETE` never), every non-Tier-0
+program (`burp_send` for a Burp send), every `authz_replay --session`
+account, the rate, the cost against the remaining `max_requests`, and the
+time box fall inside the envelope. `--plan P-NNN` in a command pins it to
+that plan only. On cover the gate charges the cost to the plan's
+`requests_sent` and logs `"reason": "plan envelope", "plan": id, "cost": n`.
+
+A standing approval (`scope.yaml` `autonomy.standing_approvals`) is an
+operator-written class that needs no plan: read methods only, in-scope hosts,
+a rate at or under the cap, no budget, no time box. It is logged as
+`"reason": "standing approval", "standing": name`.
+
+Hard stops, out-of-scope targets, `roe.prohibited`, tiers not allowed,
+missing user agent, rates over the cap, undeclared targets, the test window,
+and shell variables are all decided before this step; a plan never changes
+them.
+
+`scripts/authz_replay.py --plan P-NNN` already checks its own side: the plan
+must be approved and unchanged and its envelope must cover the run, and `run`
+charges its sends to the plan before the first one (see "Authorization
+replay"). When the gate step lands it also charges the same command, so one
+of the two increments must be removed then; see `HANDOFF.md`.
+
+## Engagement resolution
+
+1. `SEC_ENGAGEMENT` environment variable, else `engagements/.current`.
+2. Engagements directory: `SEC_ENGAGEMENTS_DIR`, else
+   `$CLAUDE_PROJECT_DIR/engagements` if it exists, else the `engagements/`
+   directory of the repository that contains this file.
+
+`scripts/new-engagement` writes `.current`. Switch engagements by editing
+that file or exporting `SEC_ENGAGEMENT`.
+
+## Target files
+
+Scanner flags that name a file of targets are listed per program in
+`tiers.json` `target_file_flags`: `nmap -iL`, `masscan -iL`, `httpx -l`,
+`nuclei -l`, `naabu -l`, `dnsx -l`, `katana -list`, `subfinder -dL`,
+`gowitness -f`, `arjun -i`, `sqlmap -m` (lists), and `sqlmap -r`,
+`ffuf -request`, `httpx -request` (raw HTTP requests, checked by their
+`Host` header). The gate reads the file relative to the hook payload's
+working directory and adds every entry to the command's targets, so one
+out-of-scope or undeclared line denies the command. A missing file, a
+path in a variable, more than 1 MB, or more than 20,000 entries is denied
+too. The prompt and `approvals.log` record each file's path, entry count,
+and SHA-256.
+
+Recon output mixes in-scope and other hosts, so filter it first:
+
+```bash
+python scripts/scope_filter.py evidence/subdomains.txt
+```
+
+writes `subdomains.in-scope.txt` (hand that to the scanner),
+`.out-of-scope.txt`, `.third-party.txt`, and `.undeclared.txt` next to it,
+using the same classification as the gate.
+
+## Authorization replay
+
+`scripts/authz_replay.py` replays a set of requests as each of your test
+accounts and compares the responses. It is the one repository script that
+sends target traffic, so the gate treats it as a tool:
+`python scripts/authz_replay.py run ...` (also `python3`, `py -3`, any path
+to the file) is program `authz_replay`, Tier 2 in `tiers.json`.
+
+- `--requests` names a replay set in `.http` format (kind `request_set` in
+  `target_file_flags`). The gate parses it with the same function the script
+  uses, and every request's host joins the command's targets, so one
+  out-of-scope or undeclared request denies the run. `DELETE`, other
+  methods outside GET, HEAD, OPTIONS, POST, PUT, and PATCH, a Host header
+  that differs from the URL, and more than 200 requests are denied.
+- A set with POST, PUT, or PATCH requests takes `autonomy.write_request_tier`
+  (Tier 3 unless the scope sets 2), and the prompt shows how many writes it
+  has.
+- `--rate` is checked against `roe.max_requests_per_second` like any
+  scanner's rate flag.
+- The script appends `roe.required_user_agent` itself, so the command does
+  not need to carry it.
+- `check` (validate the set, scope, and sessions; send nothing) and
+  `--help` stay Tier 0, with or without `--plan`.
+- `--plan P-NNN` (both commands): the script refuses unless the plan is
+  approved in `hunt.db`, its file is unchanged, and the envelope covers the
+  run (`authz_replay` in tools, hosts, methods, accounts, anonymous, rate,
+  remaining budget, time box). `run` charges `requests × sessions` to the
+  plan's `requests_sent` in the same transaction as a budget re-check, before
+  the first send, and records the plan id in `results.json` and
+  `summary.md`. The gate does not yet act on `--plan` (see "Plans and
+  standing approvals").
+
+The script repeats the scope, window, tier, and rate checks before it sends
+anything, reads session credentials from the `env:` variables named in
+`scope.yaml` `credentials`, never follows redirects, and writes redacted
+evidence inside the engagement directory:
+
+```bash
+python scripts/authz_replay.py check --requests evidence/sets/idor.http --session A=account-a --session B=account-b --anonymous
+python scripts/authz_replay.py run --requests evidence/sets/idor.http --session A=account-a --session B=account-b --anonymous --rate 2
+```
+
+See the script's `--help` for the set format and how each response pair
+is marked (`candidate`, `enforced`, `review`, `inconclusive`).
+
+## Target extraction
+
+The gate finds URLs, IPv4 addresses and CIDRs, bracketed or bare IPv6
+addresses, dotted hostnames, and `localhost` in the command text. Tokens
+whose last label is a file extension (`scope.yaml`, `nmap-out.xml`) are
+ignored. Single-label hostnames other than `localhost` are not detected;
+use an FQDN or an IP in commands and in `scope.yaml`.
+
+Mobile app ids (`co.example.app`) look like hostnames and are extracted as
+hosts; they match `in_scope.mobile_apps` and `out_of_scope.mobile_apps` with
+any store prefix (`google_play_app_id:`) removed. EVM addresses
+(`0x` plus 40 hex digits) in commands that run `cast`, `forge`, or `anvil`
+are matched against `in_scope.contracts` and `out_of_scope.contracts`. An
+in-scope contract counts as a declared target; other addresses are listed in
+the prompt but not refused.
+
+Heredoc bodies are stripped before classification, so writing a document
+that mentions `nmap` does not trigger the gate. Control operators inside
+quotes do not split a command (`grep -E "a|nuclei"` is one grep), except
+command substitution inside double quotes, which the shell executes.
+Unbalanced quotes fall back to splitting on every operator.
+
+Not inspected, by design or not yet: heredoc bodies of any kind, including
+ones fed to a shell (`bash <<EOF`), and code run by an interpreter (`python
+-c`, `node -e`, script files). Interpreters are Tier 0 by name. The agents'
+shared rules require target traffic to go through named tools instead; see
+the known limits in `docs/architecture.md`.
+
+## Chains and devices
+
+- `cast`, `forge`, and `anvil` with every target on localhost or
+  127.0.0.0/8 are Tier 0, including `cast send` and `forge script
+  --broadcast` against a local fork.
+- Reads through a remote RPC (`cast call`, `anvil --fork-url`) are Tier 1;
+  put the RPC and explorer hosts in `third_party_allowed`.
+- A broadcast to any other RPC is Tier 3 and must name an in-scope
+  contract. With no literal RPC URL the tool may use `ETH_RPC_URL`, so it is
+  never treated as local.
+- A private key or mnemonic written on the command line is a hard stop.
+- `frida` and `objection` are Tier 2 against the app id they name; `adb` is
+  Tier 1 and local unless it names a network address.
+
+## Write requests
+
+A POST, PUT, PATCH, or DELETE to an in-scope host is Tier 3 by default.
+`autonomy.write_request_tier: 2` lowers it to Tier 2 (asked per command)
+when nothing else in the command raises the tier; `scripts/h1_scope.py`
+sets this for bug bounty engagements, where testing writes to the API with
+your own accounts all the time. An exploit pattern such as `sqlmap --dump`
+stays Tier 3.
+
+## Callback domains
+
+Hosts under `roe.oob_domains` (your own interactsh server) are payload
+destinations, not targets, and are treated like `third_party_allowed`.
+`interactsh-client` is Tier 1. Burp's `generate_collaborator_payload` is
+denied so callback data stays on your infrastructure.
+
+## Request rate
+
+`roe.max_requests_per_second` caps what one command may send to in-scope
+hosts. Scanners listed in `tiers.json` `rate_limit_flags` must set a rate
+flag at or under it: a global rate (`nuclei -rl`, `httpx -rl`,
+`katana -rl`, `ffuf -rate`, `feroxbuster --rate-limit`,
+`dirsearch --max-rate`, `arjun --rate-limit`, `nmap --max-rate`,
+`masscan --rate`, `naabu -rate`, `zmap -r`; `-rlm` per minute where the
+tool has it) or a delay per worker (`sqlmap --delay`,
+`gobuster --delay 500ms`, `wfuzz -s`, `dalfox --delay`, `nikto -Pause`,
+`wpscan --throttle`, `dirb -z`, `commix --delay`, `xsstrike -d`), where the
+effective rate is threads divided by delay, using the tool's default thread
+count unless the command sets one. No flag, a value of 0, a value in a
+variable, a Go duration without a unit, or `nmap --min-rate` above the cap
+is denied, and the denial names the flag and value to add. Tier 2 and 3
+prompts show the rate the command sets. The cap is per command: the gate
+does not see two scanners started in parallel, so the shared rules say to
+run one at a time. `scripts/h1_scope.py` sets 10 requests/s for bug bounty
+engagements; lower it when the program states a limit.
+
+## Burp Suite MCP
+
+Install PortSwigger's MCP Server extension in Burp, then register it in
+Claude Code under the name `burp` (the matcher depends on it):
+
+```bash
+claude mcp add --transport sse burp http://127.0.0.1:9876
+```
+
+The policy lives in `tiers.json` under `burp_mcp`: `allow` (history, encode
+and decode, scanner issues), `stage` (Repeater, Intruder), `send` (gated like
+`curl`), `ask`, and `deny`. Unlisted tools ask. Burp's own approval prompts
+for requests and history access still apply on top. Leave "Enable tools
+that can edit your config" off in the extension.
+
+The extension runs in Burp Suite Community Edition. Only
+`get_scanner_issues` and the two Collaborator tools need Professional, and
+the gate denies Collaborator payloads anyway. Community keeps proxy history
+only until Burp closes, so save request and response pairs to `evidence/`
+as you go.
+
+## Redaction
+
+`--private-key`, `--mnemonic`, and `Authorization`, `Cookie`, and API-key
+headers are replaced with `<redacted>` in `approvals.log` and in prompts.
+
+## Manual check
+
+```bash
+python hooks/secagents_gate.py classify "nmap -sV -p- 192.0.2.10"
+```
+
+prints the classification, extracted targets, the decision the gate would
+return for the active engagement, and the log record.
+
+## Tuning
+
+Edit `tiers.json`. Add programs to the right tier list, patterns with a
+`reason`, hosts to `third_party_default`, and impact text for prompts.
+Run the tests afterwards:
+
+```bash
+python -m unittest discover -s tests/hooks -v
+```
+
+## Logging
+
+`<engagement>/approvals.log` is JSONL. Fields: `ts`, `event` (`pre`,
+`executed`, `dispatch`), `tier`, `decision`, `reason`, `command`,
+`programs`, `targets`, `engagement`, `session_id`, `tool_use_id`. The log
+is never committed (the whole `engagements/` tree is gitignored).
+
+## Installing globally
+
+`scripts/install.ps1 --hooks` or `scripts/install.sh --hooks` merges this
+wiring into `~/.claude/settings.json` with absolute paths to this clone,
+after backing up the existing file. Use it when you run the team from a
+directory other than this repository (for example inside a client's code
+checkout). `--uninstall --hooks` removes exactly the entries it added.
