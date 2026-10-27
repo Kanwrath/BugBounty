@@ -612,8 +612,8 @@ class HuntDB:
         c = self.counts()
         steps: list[dict[str, Any]] = []
         q = lambda sql, *a: self.conn.execute(sql, a).fetchone()[0]  # noqa: E731
-        if not (self.dir / "program.json").exists():
-            steps.append({"role": "program-analyst", "action": "write program.json from scope.yaml and intel/ policy", "blocker": None})
+        if not (self.dir / "intel" / "program.json").exists():
+            steps.append({"role": "program-analyst", "action": "write intel/program.json from scope.yaml and intel/ policy", "blocker": None})
         if c["assets"]["total"] == 0:
             steps.append({"role": "surface-mapper", "action": "run scripts/hunt/recon.py to populate assets", "blocker": None})
         elif c["assets"]["in_scope"] > c["assets"]["scored"]:

@@ -272,7 +272,10 @@ class TestFindingsNextAndImport(DbBase):
         roles = [n["role"] for n in run_json(self.eng, "next")]
         self.assertIn("program-analyst", roles)
         self.assertIn("surface-mapper", roles)
-        (self.eng / "program.json").write_text("{}", encoding="utf-8")
+        (self.eng / "program.json").write_text("{}", encoding="utf-8")  # the root is the wrong place
+        self.assertIn("program-analyst", [n["role"] for n in run_json(self.eng, "next")])
+        (self.eng / "intel").mkdir(exist_ok=True)
+        (self.eng / "intel" / "program.json").write_text("{}", encoding="utf-8")
         run(self.eng, "asset", "add", "api.shop.test", "--scope-status", "in", "--eligibility", "bounty")
         self.assertEqual(run_json(self.eng, "next")[0]["action"].split()[0], "score")
         run(self.eng, "asset", "set", "api.shop.test", "--roi-score", "150")
