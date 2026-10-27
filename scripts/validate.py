@@ -6,14 +6,19 @@
 Checks:
   agents        every .claude/agents/*.md has valid frontmatter (name == filename,
                 description, tools), stays under the word budget, cites shared-rules,
-                and the agent set matches hooks/, schemas, scripts, and docs
+                has Mission, Entry criteria, Exit criteria, Never, and Uncertainty
+                sections, and the agent set matches hooks/, schemas, scripts, and docs;
+                only an agent a skill forks may hold the Agent tool
+  skills        every .claude/skills/*/SKILL.md has a description, and its `agent:`
+                names an agent that exists
   handoffs      every agent in conventions/handoffs.md exists and every agent is routed
-  playbooks     every agent named in a playbook step table exists; vuln-manager and
-                verifier are present; at least 6 playbooks
+  playbooks     every agent named in a playbook step table exists; hunt-planner and
+                triage-verifier are present; at least one playbook
   templates     scope.yaml and state.json validate against their schemas; schemas are
-                valid JSON Schema (draft 2020-12)
-  scenarios     at least 3 scenarios, each valid against scenario.schema.json with
-                known agents, playbooks, and handoff edges
+                valid JSON Schema (draft 2020-12); the submission template exists
+  scenarios     at least one scenario, each valid against scenario.schema.json with
+                known agents, playbooks, and handoff edges, routed through the lead,
+                the planner, the verifier, the drafter, and an operator step
   settings      .claude/settings.json hook commands point at files that exist
   ci            every GitHub Action is pinned to a 40-hex commit SHA and the workflow
                 sets permissions: contents: read
@@ -39,8 +44,18 @@ sys.path.insert(0, str(REPO_ROOT / "hooks"))
 
 AGENT_WORD_LIMIT = 1200
 AGENT_WORD_HARD_LIMIT = 1300
-MIN_PLAYBOOKS = 6
-MIN_SCENARIOS = 3
+# One workflow (bug bounty) and one end-to-end scenario; the floors only catch an empty directory.
+MIN_PLAYBOOKS = 1
+MIN_SCENARIOS = 1
+AGENT_SECTIONS = ("## Mission", "## Entry criteria", "## Exit criteria", "## Never", "## Uncertainty")
+# No Tier 2 without a plan, nothing reported unverified.
+PLAYBOOK_REQUIRED_AGENTS = ("hunt-planner", "triage-verifier")
+SCENARIO_REQUIRED_AGENTS = ("hunt-lead", "hunt-planner", "triage-verifier", "report-drafter", "operator")
+REPORT_TEMPLATES = ("hackerone-report.md",)
+ENGAGEMENT_TEMPLATE_DIRS = ("findings", "evidence", "intel", "verifications", "reports", "plans")
+# Kebab-case tokens with these endings in a handoff edge are agent names.
+AGENT_SUFFIXES = ("-analyst", "-engineer", "-lead", "-intel", "-team", "-manager", "-writer", "-hunter", "-responder",
+                  "-tester", "-mapper", "-planner", "-verifier", "-drafter")
 
 KNOWN_TOOLS = {"Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch",
                "Agent", "NotebookEdit", "TodoWrite", "PowerShell"}
@@ -103,6 +118,7 @@ HOST_RE = re.compile(r"(?<![\w./\-\\@])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\
 AWS_KEY_RE = re.compile(r"\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b")
 PRIVATE_KEY_RE = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY")
 MD_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+MD_CODE_RE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n(.*)\Z", re.S)
 
 
@@ -171,9 +187,24 @@ def tool_tokens(tools) -> list[str]:  # type: ignore[no-untyped-def]
 # Checks
 # ---------------------------------------------------------------------------
 
+def skill_files() -> list[Path]:
+    return sorted((REPO_ROOT / ".claude" / "skills").glob("*/SKILL.md"))
+
+
+def skill_agents() -> set[str]:
+    """Agents that a skill forks (`agent:` in SKILL.md frontmatter)."""
+    out: set[str] = set()
+    for f in skill_files():
+        fm, _ = parse_frontmatter(f.read_text(encoding="utf-8"))
+        if fm and "__error__" not in fm and fm.get("agent"):
+            out.add(str(fm["agent"]))
+    return out
+
+
 def check_agents(rep: Report) -> set[str]:
     agents_dir = REPO_ROOT / ".claude" / "agents"
     names: set[str] = set()
+    leads = skill_agents()
     files = sorted(agents_dir.glob("*.md"))
     if not files:
         rep.error("agents", "no agent files in .claude/agents/")
@@ -202,6 +233,9 @@ def check_agents(rep: Report) -> set[str]:
                 base = t.split("(")[0]
                 if base not in KNOWN_TOOLS and not base.startswith("mcp__"):
                     rep.error("agents", f"{f.name}: unknown tool '{t}'")
+                # A subagent ignores an Agent(...) allowlist, so the tool itself is the only limit.
+                if base == "Agent" and name not in leads:
+                    rep.error("agents", f"{f.name}: only an agent a skill forks may hold the Agent tool")
                 if base == "Agent" and "(" in t:
                     for sub in t[t.index("(") + 1:-1].split(","):
                         sub = sub.strip()
@@ -214,7 +248,7 @@ def check_agents(rep: Report) -> set[str]:
             rep.warn("agents", f"{f.name}: {words} words exceeds target {AGENT_WORD_LIMIT}")
         if "conventions/shared-rules.md" not in body:
             rep.error("agents", f"{f.name}: must reference conventions/shared-rules.md")
-        for required in ("## Mission", "## Never", "## Uncertainty"):
+        for required in AGENT_SECTIONS:
             if required not in body:
                 rep.error("agents", f"{f.name}: missing section '{required}'")
         names.add(name)
@@ -250,6 +284,26 @@ def check_agents(rep: Report) -> set[str]:
     return names
 
 
+def check_skills(rep: Report, agents: set[str]) -> None:
+    files = skill_files()
+    for f in files:
+        rel = f.relative_to(REPO_ROOT).as_posix()
+        fm, body = parse_frontmatter(f.read_text(encoding="utf-8"))
+        if fm is None or "__error__" in fm:
+            rep.error("skills", f"{rel}: missing or invalid YAML frontmatter")
+            continue
+        if len(str(fm.get("description", "")).strip()) < 40:
+            rep.error("skills", f"{rel}: description missing or too short")
+        agent = fm.get("agent")
+        if agent and str(agent) not in agents:
+            rep.error("skills", f"{rel}: agent '{agent}' is not in .claude/agents/")
+        if fm.get("context") == "fork" and not agent:
+            rep.error("skills", f"{rel}: context: fork without an agent runs general-purpose, not a team agent")
+        if "$ARGUMENTS" not in body:
+            rep.warn("skills", f"{rel}: body never uses $ARGUMENTS")
+    rep.done("skills", f"{len(files)} skills")
+
+
 def check_handoffs(rep: Report, agents: set[str]) -> set[int]:
     p = REPO_ROOT / "conventions" / "handoffs.md"
     edges: set[int] = set()
@@ -268,7 +322,7 @@ def check_handoffs(rep: Report, agents: set[str]) -> set[int]:
             if re.search(rf"(?<![\w-]){re.escape(a)}(?![\w-])", cell):
                 routed.add(a)
         for tok in re.findall(r"[a-z]+(?:-[a-z]+)+", cell):
-            if tok not in agents and tok.endswith(("-analyst", "-engineer", "-lead", "-intel", "-team", "-manager", "-writer", "-hunter", "-responder")):
+            if tok not in agents and tok.endswith(AGENT_SUFFIXES):
                 rep.error("handoffs", f"edge {m.group(1)} names unknown agent '{tok}'")
     for a in agents:
         if a not in routed:
@@ -310,7 +364,7 @@ def check_playbooks(rep: Report, agents: set[str]) -> None:
                 in_table = False
         if not used:
             rep.error("playbooks", f"{f.name}: no step table with an Agent column found")
-        for required in ("vuln-manager", "verifier"):
+        for required in PLAYBOOK_REQUIRED_AGENTS:
             if required not in used:
                 rep.error("playbooks", f"{f.name}: every playbook must route through {required}")
         for section in ("## Trigger", "## Steps", "## Exit criteria"):
@@ -363,10 +417,10 @@ def check_templates(rep: Report) -> None:
         validate(json.loads(state.read_text(encoding="utf-8")), "state.schema.json", "templates/engagement/state.json")
     else:
         rep.error("templates", "templates/engagement/state.json missing")
-    for d in ("findings", "iocs", "detections", "evidence", "intel", "hunts", "verifications", "samples", "reports"):
+    for d in ENGAGEMENT_TEMPLATE_DIRS:
         if not (REPO_ROOT / "templates" / "engagement" / d).is_dir():
             rep.error("templates", f"templates/engagement/{d}/ missing")
-    for r in ("executive-summary.md", "technical-findings.md", "ir-postmortem.md"):
+    for r in REPORT_TEMPLATES:
         if not (REPO_ROOT / "templates" / "reports" / r).is_file():
             rep.error("templates", f"templates/reports/{r} missing")
     # Example finding and verification in tests/ must validate too.
@@ -406,7 +460,7 @@ def check_scenarios(rep: Report, agents: set[str], edges: set[int]) -> None:
                 if e not in edges:
                     rep.error("scenarios", f"{f.name}: step {step['step']} unknown handoff edge {e}")
         flow_agents = {s["agent"] for s in data["expected_flow"]}
-        for required in ("secops-lead", "vuln-manager", "verifier", "report-writer"):
+        for required in SCENARIO_REQUIRED_AGENTS:
             if required not in flow_agents:
                 rep.error("scenarios", f"{f.name}: expected_flow must include {required}")
     rep.done("scenarios", f"{len(files)} scenarios")
@@ -523,7 +577,8 @@ def check_links(rep: Report) -> None:
     for f in tracked_files():
         if f.suffix.lower() != ".md" or "engagements" in f.parts:
             continue
-        text = f.read_text(encoding="utf-8")
+        # Link syntax inside code (a regex such as `[= ](P-\d+)`) is not a link.
+        text = MD_CODE_RE.sub(" ", f.read_text(encoding="utf-8"))
         rel = f.relative_to(REPO_ROOT).as_posix()
         for m in MD_LINK_RE.finditer(text):
             target = m.group(1)
@@ -548,6 +603,7 @@ def main(argv: list[str]) -> int:
     rep = Report()
     try:
         agents = check_agents(rep)
+        check_skills(rep, agents)
         edges = check_handoffs(rep, agents)
         check_playbooks(rep, agents)
         check_templates(rep)

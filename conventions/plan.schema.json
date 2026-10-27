@@ -8,7 +8,7 @@
   "required": ["id", "engagement", "title", "hypotheses", "envelope", "stop_conditions", "dry_run", "cleanup"],
   "properties": {
     "id": { "type": "string", "pattern": "^P-[0-9]{3,}$" },
-    "engagement": { "type": "string", "minLength": 1, "description": "Must equal scope.yaml engagement.id." },
+    "engagement": { "type": "string", "minLength": 1, "description": "Must equal scope.yaml `engagement.id`." },
     "title": { "type": "string", "minLength": 3, "maxLength": 120 },
     "objective": {
       "type": "string",
