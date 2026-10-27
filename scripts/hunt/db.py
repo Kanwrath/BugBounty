@@ -40,13 +40,14 @@ import datetime as dt
 import hashlib
 import json
 import os
+import secrets
 import sqlite3
 import sys
 from pathlib import Path
 from typing import Any, Iterable
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DB_NAME = "hunt.db"
 
 ROLES = [
@@ -126,6 +127,9 @@ CREATE TABLE IF NOT EXISTS events (
   ref TEXT, artifact TEXT);
 CREATE TABLE IF NOT EXISTS notes (
   id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, topic TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS oob_tokens (
+  label TEXT PRIMARY KEY, base TEXT NOT NULL, ref TEXT NOT NULL, plan_id TEXT, actor TEXT NOT NULL,
+  created_at TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, first_hit_at TEXT, last_hit TEXT);
 """
 
 
@@ -263,6 +267,9 @@ class HuntDB:
                 engagement_id = self.meta_get("engagement_id") or self.dir.name
             self.conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('engagement_id', ?)", (engagement_id,))
             self.conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+            # Every statement above is IF NOT EXISTS, so init also migrates an older hunt.db.
+            self.conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version' AND CAST(value AS INTEGER) < ?",
+                              (str(SCHEMA_VERSION), SCHEMA_VERSION))
             self.conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('phase', 'intake')")
             self.conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('created_at', ?)", (now_iso(),))
             self.commit()
@@ -459,6 +466,35 @@ class HuntDB:
             self.rollback()
             raise
         return int(self.plan_row(plan_id)["requests_sent"])
+
+    # out-of-band tokens ---------------------------------------------------
+    def oob_token_add(self, base: str, ref: str, plan_id: str | None = None, actor: str = "cli") -> dict[str, Any]:
+        """Allocate a unique DNS label for one payload; the callback host is <label>.<base>."""
+        self.begin()
+        try:
+            for _ in range(20):
+                label = "h" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(11))
+                if not self.conn.execute("SELECT 1 FROM oob_tokens WHERE label = ?", (label,)).fetchone():
+                    break
+            else:  # pragma: no cover
+                raise CliError("could not allocate a unique token label")
+            self.conn.execute("INSERT INTO oob_tokens(label, base, ref, plan_id, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                              (label, base.lower(), ref, plan_id, actor, now_iso()))
+            self.event(actor, f"oob token {label} for {ref}", ref=plan_id or ref)
+            self.commit()
+        except Exception:
+            self.rollback()
+            raise
+        return dict(self.conn.execute("SELECT * FROM oob_tokens WHERE label = ?", (label,)).fetchone())
+
+    def oob_hit(self, label: str, at: str, summary: str) -> None:
+        """Count one callback for a token (inside the caller's transaction) and log it as an event."""
+        row = self.conn.execute("SELECT * FROM oob_tokens WHERE label = ?", (label,)).fetchone()
+        if not row:
+            raise CliError(f"unknown oob token {label}")
+        self.conn.execute("UPDATE oob_tokens SET hits = hits + 1, first_hit_at = COALESCE(first_hit_at, ?), last_hit = ? "
+                          "WHERE label = ?", (at, summary, label))
+        self.event("cli", f"oob callback for {row['ref']}: {summary}", ref=row["plan_id"] or row["ref"])
 
     # findings -------------------------------------------------------------
     def finding_upsert(self, rec: dict[str, Any]) -> None:

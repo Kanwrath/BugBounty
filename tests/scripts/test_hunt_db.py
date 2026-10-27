@@ -49,6 +49,18 @@ class TestInitAndIds(DbBase):
         self.assertEqual(info["engagement_id"], "EX-TEST")
         self.assertTrue((self.eng / "hunt.db").exists())
 
+    def test_init_migrates_schema_1(self) -> None:
+        import sqlite3
+        con = sqlite3.connect(self.eng / "hunt.db")
+        con.execute("DROP TABLE oob_tokens")
+        con.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version'")
+        con.commit()
+        con.close()
+        run(self.eng, "init")
+        rows = run_json(self.eng, "query", "SELECT value FROM meta WHERE key = 'schema_version'")
+        self.assertEqual(rows, [{"value": "2"}])
+        self.assertEqual(run_json(self.eng, "query", "SELECT COUNT(*) AS n FROM oob_tokens"), [{"n": 0}])
+
     def test_commands_refuse_uninitialised_db(self) -> None:
         other = Path(self.tmp.name) / "EX-NONE"
         other.mkdir()
