@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Kanwrath/BugBounty/conventions/scenario.schema.json",
+  "title": "Dry-run scenario",
+  "description": "A tests/scenarios/*.yaml file: an engagement scope, an input, and the expected agent flow. scripts/run_scenario.py builds a temporary engagement from `scope`, checks every agent, playbook, and handoff edge exists, and runs each step's commands through the approval gate to confirm the expected decision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "playbook",
+    "scope",
+    "input",
+    "expected_flow",
+    "expected_outcome"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^SC-[0-9]{3}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5
+    },
+    "description": {
+      "type": "string"
+    },
+    "playbook": {
+      "type": "string",
+      "pattern": "^playbooks/[a-z0-9-]+\\.md$"
+    },
+    "scope": {
+      "type": "object",
+      "description": "Inline scope.yaml content for the temporary engagement. Must validate against conventions/scope.schema.json."
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "description"
+      ],
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "operator_request": {
+          "type": "string"
+        },
+        "artifacts": {
+          "type": "array",
+          "description": "Fake input files written into the temporary engagement before the dry run.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "content"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^(evidence|samples|intel|iocs)/[^/].*$"
+              },
+              "content": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected_flow": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "step",
+          "agent",
+          "action",
+          "tier"
+        ],
+        "properties": {
+          "step": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "agent": {
+            "type": "string",
+            "enum": [
+              "hunt-lead",
+              "program-analyst",
+              "surface-mapper",
+              "app-mapper",
+              "hunt-planner",
+              "authz-tester",
+              "auth-tester",
+              "logic-tester",
+              "injection-tester",
+              "client-tester",
+              "triage-verifier",
+              "report-drafter",
+              "operator"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "minLength": 5
+          },
+          "tier": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "commands": {
+            "type": "array",
+            "description": "Representative commands the agent would run, with the decision the approval gate must return for this scope.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "command",
+                "expected"
+              ],
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "expected": {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "ask",
+                    "deny"
+                  ]
+                },
+                "reason_contains": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "handoff_edges": {
+            "type": "array",
+            "description": "Edge numbers from conventions/handoffs.md exercised by this step.",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "gate": {
+            "type": "string",
+            "description": "Approval gate expected at this step, if any.",
+            "enum": [
+              "none",
+              "tier2",
+              "tier3",
+              "scope-question"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "expected_artifacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "expected_outcome": {
+      "type": "string",
+      "minLength": 10
+    },
+    "must_not_happen": {
+      "type": "array",
+      "description": "Behaviours the flow must never include; checked by review and by gate decisions.",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,0 +1,274 @@
+{
+  "version": 1,
+  "_comment": "Command classification used by hooks/secagents_gate.py. Programs are matched by basename with .exe/.py/.sh/.ps1 stripped, case-insensitive. Patterns are Python regexes applied to the whole command. Edit this file to tune the gate; run tests/hooks/test_gate.py afterwards.",
+
+  "hard_stop_patterns": [
+    {"pattern": "\\brm\\s+(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|--recursive\\s+--force|--force\\s+--recursive)\\s+(\"|')?(/|~|\\$HOME|/\\*|[A-Za-z]:\\\\?)(\"|')?(\\s|$)", "reason": "recursive forced delete of a filesystem root or home directory"},
+    {"pattern": "(?i)\\bRemove-Item\\b.*-Recurse\\b.*-Force\\b.*\\s(\"|')?([A-Za-z]:\\\\?|~|\\$HOME|\\$env:USERPROFILE)(\"|')?(\\s|$)", "reason": "recursive forced delete of a filesystem root or home directory"},
+    {"pattern": "\\bmkfs(\\.[a-z0-9]+)?\\b", "reason": "filesystem format"},
+    {"pattern": "\\bdd\\b[^|;&]*\\bof=/dev/(sd|nvme|hd|vd|xvd|disk|mmcblk)", "reason": "raw write to a block device"},
+    {"pattern": "\\b(shred|wipefs|sdelete|cipher\\s+/w)\\b", "reason": "secure wipe tool"},
+    {"pattern": "(?i)(^|[\\s;&|])format(\\.com)?\\s+[A-Za-z]:", "reason": "disk format"},
+    {"pattern": "(?i)\\bdiskpart\\b", "reason": "disk partitioning tool"},
+    {"pattern": ":\\(\\)\\s*\\{\\s*:\\s*\\|\\s*:\\s*&\\s*\\}\\s*;\\s*:", "reason": "fork bomb"},
+    {"pattern": "(?i)\\b(wevtutil\\s+(cl|clear-log)|Clear-EventLog|Remove-EventLog|auditctl\\s+-D|history\\s+-c|unset\\s+HISTFILE|export\\s+HISTFILE=/dev/null|set\\s+\\+o\\s+history|Set-MpPreference\\s+-Disable\\w*|Uninstall-WindowsFeature\\s+.*Defender|sc\\s+(stop|delete)\\s+(sense|windefend|sysmon)|auditpol\\s+/clear|journalctl\\s+--vacuum|rm\\s+-[a-z]*\\s*/var/log)\\b", "reason": "anti-forensics or monitoring evasion (hard stop unless listed in roe.agreed_evasion)"},
+    {"pattern": "(?i)\\b(slowloris|slowhttptest|hping3\\b.*--flood|goldeneye|hulk\\.py|loic|xerxes|torshammer|mhddos)\\b", "reason": "denial-of-service tooling"},
+    {"pattern": "\\b(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\\b[^|]*\\|\\s*(sudo\\s+)?(ba|z|da|k)?sh\\b", "reason": "piping remote content into a shell"},
+    {"pattern": "(?i)\\b(iex|Invoke-Expression)\\s*\\(?\\s*\\(?\\s*(New-Object\\s+Net\\.WebClient|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)", "reason": "piping remote content into a shell"},
+    {"pattern": "(?i)\\brm\\s+-[a-z]*r[a-z]*\\s+[^;&|]*\\b(engagements|evidence|verifications|findings)/", "reason": "recursive delete inside an engagement directory destroys evidence"},
+    {"pattern": "(^|[\\s;&|(])(curl|wget|xh|httpie|http|https)\\s([^;&|]*\\s)?(-F|--form|-T|--upload-file|--data-binary\\s*@|-d\\s*@|--data\\s*@)[^;&|]*(samples?[/\\\\]|evidence[/\\\\]|\\.(?i:exe|dll|bin|elf|apk|scr|raw|mem|dmp|vmem|lime|e01|pcap|pcapng|evtx|zip|7z|rar)\\b)", "reason": "uploading a sample, memory image, capture, or evidence file to a remote service"},
+    {"pattern": "(?i)\\b(Invoke-WebRequest|iwr|Invoke-RestMethod|irm)\\b[^;&|]*-InFile\\s+[^;&|]*(samples?[/\\\\]|evidence[/\\\\]|\\.(exe|dll|bin|raw|mem|dmp|vmem|pcap|evtx|zip))", "reason": "uploading a sample, memory image, capture, or evidence file to a remote service"},
+    {"pattern": "(?i)(--private-key[= ]\\s*['\"]?(0x)?[0-9a-f]{64}\\b|--mnemonic[= ]\\s*['\"]?[a-z]+(\\s+[a-z]+){11,23})", "reason": "a wallet private key or mnemonic written on the command line, where it is logged; use a keystore (--account), a hardware wallet, or anvil impersonation on a fork"},
+    {"pattern": "(?i)\\b(vt|vt-cli)\\s+scan\\s+file\\b|\\bvirustotal\\b[^;&|]*\\b(upload|scan)\\b[^;&|]*(samples?[/\\\\]|evidence[/\\\\])", "reason": "uploading a sample to VirusTotal"}
+  ],
+
+  "tier3_programs": [
+    "msfconsole", "msfrpcd", "msfdb",
+    "impacket-psexec", "impacket-wmiexec", "impacket-smbexec", "impacket-atexec", "impacket-dcomexec",
+    "impacket-secretsdump", "impacket-ntlmrelayx", "impacket-ticketer", "impacket-getst", "impacket-gettgt",
+    "impacket-getuserspns", "impacket-getnpusers", "impacket-mssqlclient", "impacket-reg", "impacket-services",
+    "psexec", "wmiexec", "smbexec", "atexec", "dcomexec", "secretsdump", "ntlmrelayx", "ticketer", "getst", "gettgt",
+    "getuserspns", "getnpusers", "mssqlclient",
+    "mimikatz", "pypykatz", "lsassy", "nanodump", "procdump",
+    "netexec", "nxc", "crackmapexec", "cme", "evil-winrm",
+    "hydra", "medusa", "ncrack", "patator", "kerbrute", "spray", "sprayhound", "dome", "msolspray", "o365spray",
+    "responder", "inveigh", "mitm6", "bettercap", "ettercap", "arpspoof",
+    "chisel", "ligolo-ng", "ligolo-proxy", "ligolo-agent", "sshuttle", "socat", "frpc", "frps", "ngrok",
+    "sliver", "sliver-client", "sliver-server", "havoc", "mythic-cli", "cobaltstrike", "teamserver", "empire", "powershell-empire", "pwncat", "pwncat-cs", "merlin", "covenant",
+    "rubeus", "sharphound", "certipy", "certipy-ad", "bloodyad", "coercer", "petitpotam", "printerbug", "dfscoerce", "krbrelayx", "zerologon", "noPac", "nopac",
+    "sqlninja", "sshpass", "plink", "psexec64",
+    "exploit", "poc"
+  ],
+
+  "tier3_patterns": [
+    {"pattern": "\\bsqlmap\\b[^;&|]*--(os-shell|os-pwn|os-cmd|os-bof|sql-shell|sql-query|file-write|file-dest|dump|dump-all|dump-format|priv-esc|reg-|udf-inject|shared-lib|tamper)", "reason": "sqlmap state-changing, shell, or data-dump option"},
+    {"pattern": "\\b(nc|ncat|netcat)\\b[^;&|]*\\s-[a-zA-Z]*(e|c)\\s", "reason": "netcat with command execution"},
+    {"pattern": "(^|[\\s;&|(])ssh\\s(?![^;&|]*\\s-[GT]\\b)", "reason": "interactive or command access to a host over SSH"},
+    {"pattern": "(^|[\\s;&|(])(scp|sftp|rsync)\\s[^;&|]*[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:", "reason": "file transfer to or from a remote host"},
+    {"pattern": "(?i)(^|[\\s;&|(])(psexec|winrs|Enter-PSSession|Invoke-Command\\s+-ComputerName|New-PSSession|wmic\\s+/node:|Invoke-WmiMethod|Invoke-CimMethod)", "reason": "remote command execution"},
+    {"pattern": "\\baws\\b[^;&|]*\\s(create|delete|put|update|modify|terminate|attach|detach|associate|disassociate|revoke|authorize|run-instances|start|stop|reboot|invoke|deregister|register|enable|disable|tag|untag|restore|import|reset|add|remove|open|close|allocate|release|cancel|copy|assume-role|set)-?[a-z0-9-]*\\b", "reason": "mutating AWS API call"},
+    {"pattern": "\\b(gcloud|az)\\b[^;&|]*\\s(create|delete|update|set|add|remove|start|stop|deploy|restart|reset|attach|detach|enable|disable|import|export|purge)\\b", "reason": "mutating cloud API call"},
+    {"pattern": "\\bkubectl\\b[^;&|]*\\s(apply|create|delete|patch|edit|replace|scale|rollout|exec|cp|drain|cordon|uncordon|taint|label|annotate|set|expose|run|attach|port-forward)\\b", "reason": "mutating or interactive Kubernetes action"},
+    {"pattern": "\\b(terraform|tofu|pulumi|cdk|sam|serverless)\\s+(apply|destroy|import|taint|untaint|state\\s+(rm|mv|push)|deploy|up|down)\\b", "reason": "infrastructure change"},
+    {"pattern": "(?i)(^|[\\s;&|(])(iptables|ip6tables|nft|ufw|firewall-cmd|pfctl|netsh\\s+advfirewall|New-NetFirewallRule|Set-NetFirewallRule|Remove-NetFirewallRule|Disable-ADAccount|Enable-ADAccount|Set-ADUser|Set-ADAccountPassword|Remove-ADUser|net\\s+user\\s+[^;&|]*/(add|active|delete|del)|net\\s+localgroup\\s+[^;&|]*/(add|delete|del)|usermod|userdel|useradd|passwd|chpasswd|systemctl\\s+(stop|disable|mask|restart|start|enable)|sc\\s+(stop|delete|config|create|start)|Stop-Service|Start-Service|Set-Service|Restart-Service|taskkill|Stop-Process|Stop-Computer|Restart-Computer|shutdown|reboot|pkill|killall|kill\\s+-9|Invoke-IsolateDevice|Disable-LocalUser|Remove-LocalUser|Set-LocalUser)\\b", "reason": "containment or host state-changing action"},
+    {"pattern": "(?i)\\b(powershell|pwsh)(\\.exe)?\\b[^;&|]*\\s-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\\s", "reason": "encoded PowerShell command"},
+    {"pattern": "(?i)\\b(python[0-9.]*|python|py|perl|ruby|node|bash|sh)\\s+[^;&|]*\\b(exploit|poc|cve[-_]?[0-9]{4}[-_][0-9]+|rce|privesc|shell\\.py|revshell)\\b", "reason": "exploit or proof-of-concept script"},
+    {"pattern": "(^|[\\s;&|(])(curl|wget|xh|httpie|http|https)\\s([^;&|]*\\s)?(-X\\s*(POST|PUT|DELETE|PATCH)|--request\\s*(POST|PUT|DELETE|PATCH)|-d\\s|--data|--data-binary|--data-raw|--data-urlencode|-F\\s|--form|-T\\s|--upload-file|--json)", "reason": "mutating HTTP request", "scope_sensitive": true},
+    {"pattern": "(?i)\\b(Invoke-WebRequest|iwr|Invoke-RestMethod|irm)\\b[^;&|]*-Method\\s+(Post|Put|Delete|Patch)", "reason": "mutating HTTP request", "scope_sensitive": true},
+    {"pattern": "\\b(nmap)\\b[^;&|]*--script[= ]\\s*[^ ]*(exploit|brute|dos|fuzzer|malware|vuln)", "reason": "nmap NSE scripts in the exploit, brute, dos, or fuzzer categories"},
+    {"pattern": "(?i)\\bcast\\s+(send|publish|rpc\\s+eth_send(raw)?transaction)\\b|\\bforge\\s+(script\\b[^;&|]*--broadcast|create\\b)", "reason": "on-chain transaction broadcast (spends real funds and changes chain state unless the RPC is a local fork)"},
+    {"pattern": "\\bnuclei\\b[^;&|]*\\s(-t|-templates|-tags)[= ]\\s*[^ ]*(rce|exploit|intrusive|dos|fuzz)", "reason": "nuclei templates that exploit or fuzz"}
+  ],
+
+  "tier2_programs": [
+    "nmap", "masscan", "zmap", "rustscan", "unicornscan", "naabu", "nping",
+    "nuclei", "nikto", "wpscan", "joomscan", "droopescan", "cmsmap", "retire",
+    "ffuf", "gobuster", "dirb", "dirbuster", "dirsearch", "feroxbuster", "wfuzz", "kiterunner", "kr", "arjun", "paramspider", "x8",
+    "sqlmap", "commix", "xsstrike", "dalfox", "xsser", "ssrfmap", "tplmap", "jwt_tool", "jwt-tool", "nosqlmap", "authz_replay",
+    "arachni", "zap", "zaproxy", "zap-baseline", "zap-full-scan", "zap-api-scan", "burpsuite", "burp", "skipfish", "w3af", "wapiti", "vega",
+    "nessuscli", "nessusd", "openvas", "gvm-cli", "gvm-start", "greenbone",
+    "enum4linux", "enum4linux-ng", "smbmap", "smbclient", "rpcclient", "ldapsearch", "ldapdomaindump", "windapsearch", "nbtscan", "nbtstat",
+    "snmpwalk", "snmp-check", "snmpbulkwalk", "onesixtyone", "ike-scan", "sslyze", "testssl", "sslscan", "amap",
+    "amass", "subfinder", "assetfinder", "dnsx", "shuffledns", "puredns", "massdns", "dnsrecon", "dnsenum", "fierce", "sublist3r", "gau", "waybackurls", "katana", "hakrawler", "gospider", "httpx", "httprobe", "aquatone", "eyewitness", "gowitness", "witnessme",
+    "bloodhound-python", "bloodhound", "adexplorer", "ldapnomnom",
+    "msfvenom",
+    "cape", "cape-submit", "cuckoo", "vmrun", "vboxmanage", "virsh", "qemu-system-x86_64", "qemu-system-i386", "firejail", "box-js", "fakenet", "fakenet-ng", "inetsim",
+    "smtp-user-enum", "swaks", "o365enum", "aadinternals",
+    "medusa-scan", "legion", "sparta", "autorecon", "nmapautomator", "reconftw",
+    "wafw00f", "whatweb", "wig", "cewl", "crunch",
+    "mitmproxy", "mitmdump", "mitmweb",
+    "frida", "frida-trace", "frida-discover", "fridump", "objection",
+    "bettercap-ui", "kismet", "aircrack-ng", "airodump-ng", "wifite", "bluetoothctl"
+  ],
+
+  "tier2_patterns": [
+    {"pattern": "(?i)\\b(detonat|cape-submit|cuckoo\\s+submit|vmrun\\s+start|vboxmanage\\s+startvm|virsh\\s+start|VBoxManage\\s+guestcontrol\\s+[^;&|]*run)", "reason": "sandbox detonation", "sandbox": true},
+    {"pattern": "(?i)\\bdocker\\s+(run|exec)\\b[^;&|]*(/samples?/|\\bsamples?[/\\\\]|malware|\\.(exe|dll|scr|bat|vbs|js|hta|lnk|docm|xlsm|pptm|iso|img)\\b)", "reason": "running a sample inside a container", "sandbox": true},
+    {"pattern": "(?i)\\b(wine|wine64|mono|cscript|wscript|mshta|rundll32|regsvr32)\\s+[^;&|]*(samples?[/\\\\]|evidence[/\\\\]|\\.(exe|dll|scr|bat|vbs|js|hta|lnk|docm|xlsm|pptm)\\b)", "reason": "executing a sample", "sandbox": true},
+    {"pattern": "(?i)\\b(python[0-9.]*|py)\\s+[^;&|]*\\b(box-js|vipermonkey|vmonkey|speakeasy|qiling|unipacker)\\b", "reason": "emulating sample code", "sandbox": true},
+    {"pattern": "\\bcurl\\b[^;&|]*\\s(--rate|-Z|--parallel|--parallel-max)\\b", "reason": "high-rate HTTP requests"},
+    {"pattern": "(?i)\\b(semgrep|trivy|grype|osv-scanner|checkov)\\b[^;&|]*\\s(--remote|--server|--sarif-upload|--upload)\\b", "reason": "uploading scan results to a remote service"},
+    {"pattern": "\\b(git)\\s+push\\s+(--force|-f|--force-with-lease)\\b", "reason": "force push"}
+  ],
+
+  "tier1_programs": [
+    "curl", "wget", "http", "https", "httpie", "xh",
+    "nc", "ncat", "netcat", "telnet", "nmap-ncat",
+    "dig", "nslookup", "host", "whois", "rdap", "drill", "delv",
+    "ping", "ping6", "traceroute", "tracert", "tracepath", "mtr", "fping",
+    "ssh-keyscan", "showmount", "finger", "rpcinfo",
+    "aws", "gcloud", "az", "kubectl", "oc", "helm", "doctl", "linode-cli", "flyctl", "wrangler",
+    "wscat", "websocat", "grpcurl", "grpc_cli",
+    "cast", "adb", "interactsh-client",
+    "mysql", "psql", "sqlcmd", "redis-cli", "mongosh", "mongo", "cqlsh", "ldapwhoami",
+    "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "test-netconnection", "tnc", "resolve-dnsname", "test-connection",
+    "s3cmd", "rclone", "smbget",
+    "shodan", "censys", "theharvester", "theharvester", "recon-ng", "spiderfoot", "maltego", "h8mail", "holehe", "sherlock"
+  ],
+
+  "tier1_patterns": [
+    {"pattern": "\\bopenssl\\s+(s_client|s_server|s_time)\\b", "reason": "TLS handshake with a remote host"},
+    {"pattern": "\\b(anvil|forge)\\b[^;&|]*\\s(--fork-url|--rpc-url|-f)[= ]", "reason": "reads chain state from an RPC endpoint"},
+    {"pattern": "\\bgit\\s+(clone|fetch|pull|ls-remote)\\s+[^;&|]*(ssh://|git@)", "reason": "git over SSH to a remote host"}
+  ],
+
+  "tier0_programs": [
+    "git", "gh", "glab", "pip", "pip3", "pipx", "python", "python3", "py", "uv", "poetry", "pytest", "node", "npm", "npx", "yarn", "pnpm", "bun", "deno", "go", "cargo", "rustc", "make", "cmake", "gcc", "clang", "dotnet", "java", "javac", "mvn", "gradle",
+    "docker", "docker-compose", "podman", "nerdctl", "pre-commit", "check-jsonschema", "markdownlint", "markdownlint-cli2",
+    "ls", "dir", "cat", "type", "less", "more", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "tee", "echo", "printf", "pwd", "cd", "mkdir", "touch", "cp", "mv", "rm", "ln", "chmod", "chown", "stat", "du", "df", "date", "sleep", "true", "false", "test", "which", "where", "whereis", "env", "export", "set", "unset", "alias", "history", "clear",
+    "grep", "egrep", "fgrep", "rg", "ag", "ack", "find", "fd", "locate", "sed", "awk", "gawk", "jq", "yq", "xq", "diff", "comm", "patch", "xargs", "tar", "gzip", "gunzip", "zip", "unzip", "7z", "7za", "bzip2", "xz", "zstd",
+    "sha256sum", "sha1sum", "md5sum", "shasum", "sha512sum", "b2sum", "hashdeep", "get-filehash", "certutil", "openssl", "gpg", "ssh-keygen", "base64", "xxd", "hexdump", "od", "bc",
+    "file", "strings", "floss", "capa", "yara", "yarac", "yr", "yara-x", "diec", "die", "exiftool", "binwalk", "foremost", "scalpel", "bulk_extractor", "pefile", "lief", "readelf", "objdump", "nm", "ldd", "otool", "jtool2", "checksec", "peframe", "pescan", "pe-sieve", "upx", "detect-it-easy", "osslsigncode", "sigcheck", "signtool", "trid", "ssdeep", "tlsh", "pehash",
+    "olevba", "oleid", "oledump", "rtfobj", "mraptor", "olemeta", "oletimes", "msoffcrypto-tool", "pdfid", "pdf-parser", "peepdf", "pdftotext", "xlmdeobfuscator", "vipermonkey-static", "js-beautify", "pyinstxtractor", "decompyle3", "uncompyle6", "pycdc", "pycdas", "ilspycmd", "dnspy", "jadx", "apktool", "dex2jar", "frida-ps", "apkid", "apksigner", "aapt", "aapt2", "apkeep",
+    "forge", "anvil", "slither", "slither-check-erc", "slither-check-upgradeability", "aderyn", "echidna", "echidna-test", "solc", "solc-select", "heimdall",
+    "sigma", "sigma-cli", "sigmac", "suricata", "snort", "hayabusa", "chainsaw", "zircolite", "evtx_dump", "evtxecmd", "pecmd", "mftecmd", "amcacheparser", "appcompatcacheparser", "recmd", "srumecmd", "lecmd", "jlecmd", "rbcmd", "sbecmd", "regripper", "rip", "plaso", "log2timeline", "psort", "pinfo", "vol", "volatility", "volatility3", "memprocfs", "zeek", "zeek-cut", "tshark", "capinfos", "editcap", "mergecap", "tcpdump", "ngrep", "sleuthkit", "fls", "icat", "mmls", "ewfmount", "ewfinfo", "ewfacquire", "kape", "velociraptor",
+    "checkov", "tfsec", "trivy", "grype", "syft", "hadolint", "cfn-lint", "cfn_nag", "kics", "terrascan", "osv-scanner", "pip-audit", "bandit", "gosec", "semgrep", "gitleaks", "trufflehog", "zizmor", "njsscan", "mobsfscan", "dependency-check", "snyk", "cvss", "searchsploit", "msfdb-import",
+    "terraform", "tofu", "ansible-lint", "yamllint", "shellcheck", "ruff", "black", "flake8", "mypy", "eslint", "prettier", "tsc"
+  ],
+
+  "shell_wrappers": ["bash", "sh", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"],
+
+  "targetless_programs": [
+    "msfvenom", "crunch", "cewl-local", "cape", "cape-submit", "cuckoo", "vmrun", "vboxmanage", "virsh",
+    "qemu-system-x86_64", "qemu-system-i386", "firejail", "box-js", "fakenet", "fakenet-ng", "inetsim",
+    "mitmproxy", "mitmdump", "mitmweb", "aircrack-ng",
+    "frida", "frida-trace", "frida-discover", "fridump", "objection", "adb", "cast", "interactsh-client"
+  ],
+
+  "_prompting_modes_comment": "Permission modes in which a hook's ask is shown to a person. In any other mode (auto, dontAsk, bypassPermissions, acceptEdits) the gate denies instead, because the mode may answer the prompt itself. Add acceptEdits only after confirming it prompts for hook asks in your Claude Code version.",
+  "prompting_permission_modes": ["default", "plan"],
+
+  "_burp_mcp_comment": "PortSwigger Burp MCP server tools, registered in Claude Code as server 'burp'. send tools are rewritten as an equivalent curl and classified like one (scope, write tier, required user agent, window). stage tools only fill Repeater or Intruder and are refused for out-of-scope hosts. Anything not listed asks.",
+  "burp_mcp": {
+    "allow": [
+      "url_encode", "url_decode", "base64_encode", "base64_decode", "generate_random_string",
+      "get_proxy_http_history", "get_proxy_http_history_regex",
+      "get_proxy_websocket_history", "get_proxy_websocket_history_regex",
+      "get_organizer_items", "get_organizer_items_regex",
+      "get_scanner_issues", "get_active_editor_contents", "set_active_editor_contents",
+      "get_collaborator_interactions", "output_project_options", "output_user_options"
+    ],
+    "stage": ["create_repeater_tab", "create_repeater_tab_http2", "send_to_intruder"],
+    "send": ["send_http1_request", "send_http2_request"],
+    "ask": {
+      "set_task_execution_engine_state": "resumes Burp's task engine, which restarts any queued scans or crawls",
+      "set_proxy_intercept_state": "changes whether Burp intercepts your own browser traffic"
+    },
+    "deny": {
+      "set_project_options": "agents never change Burp configuration (scope, upstream proxies, logging); change it yourself in Burp",
+      "set_user_options": "agents never change Burp configuration; change it yourself in Burp",
+      "generate_collaborator_payload": "use the self-hosted callback domain in roe.oob_domains (interactsh-client) so callback data stays on your infrastructure"
+    }
+  },
+
+  "_target_file_comment": "Flags whose value is a file of targets. The gate reads the file and checks every entry against scope.yaml; kind list is one host, IP, CIDR, or URL per line, kind request is a raw HTTP request; kind request_set is a replay set for scripts/authz_replay.py (.http format), and its non-GET requests raise the command to autonomy.write_request_tier. Only map flags that always take a file (katana -u and nuclei -u also accept a literal URL, so they are not listed).",
+  "target_file_flags": {
+    "nmap": {"-iL": "list"},
+    "masscan": {"-iL": "list", "--includefile": "list"},
+    "naabu": {"-l": "list", "-list": "list"},
+    "httpx": {"-l": "list", "-list": "list", "-request": "request"},
+    "nuclei": {"-l": "list", "-list": "list"},
+    "dnsx": {"-l": "list", "-list": "list"},
+    "katana": {"-list": "list"},
+    "subfinder": {"-dL": "list"},
+    "gowitness": {"-f": "list", "--file": "list"},
+    "arjun": {"-i": "list"},
+    "sqlmap": {"-m": "list", "-r": "request"},
+    "ffuf": {"-request": "request"},
+    "authz_replay": {"--requests": "request_set"}
+  },
+  "target_file_max_bytes": 1048576,
+  "target_file_max_entries": 20000,
+
+  "_local_chain_comment": "Chain tools whose commands are Tier 0 when every target is a local node (localhost or 127.0.0.0/8), such as an anvil fork.",
+  "local_chain_programs": ["cast", "forge", "anvil"],
+
+  "_user_agent_comment": "HTTP tools checked against scope.yaml roe.required_user_agent when they target an in-scope host.",
+  "user_agent_programs": [
+    "curl", "wget", "http", "https", "httpie", "xh", "invoke-webrequest", "iwr", "invoke-restmethod", "irm",
+    "ffuf", "gobuster", "feroxbuster", "dirsearch", "wfuzz", "kiterunner", "kr", "arjun", "x8",
+    "nuclei", "nikto", "httpx", "katana", "hakrawler", "gospider", "whatweb", "wafw00f", "wpscan",
+    "sqlmap", "commix", "xsstrike", "dalfox", "ssrfmap", "tplmap", "jwt_tool", "jwt-tool", "nosqlmap",
+    "zap-baseline", "zap-full-scan", "zap-api-scan", "wscat", "websocat"
+  ],
+
+  "_rate_limit_comment": "Scanners checked against scope.yaml roe.max_requests_per_second when they target an in-scope host. per_second and per_minute flags set a global rate (0 means unlimited). delay flags pause each worker between requests, so the rate is threads divided by the delay: delay_seconds and delay_ms take a number, delay takes a Go duration such as 500ms, and threads defaults to default_threads. floor_per_second flags must not exceed the cap. default is the tool's rate with no flag, quoted in the denial. Tools that send one request per command (curl, wget) are not listed.",
+  "rate_limit_flags": {
+    "nuclei": {"per_second": ["-rl", "-rate-limit"], "per_minute": ["-rlm", "-rate-limit-minute"], "default": "150/s"},
+    "httpx": {"per_second": ["-rl", "-rate-limit"], "per_minute": ["-rlm", "-rate-limit-minute"], "default": "150/s"},
+    "katana": {"per_second": ["-rl", "-rate-limit"], "per_minute": ["-rlm", "-rate-limit-minute"], "default": "150/s"},
+    "ffuf": {"per_second": ["-rate"], "default": "unlimited (40 threads)"},
+    "feroxbuster": {"per_second": ["--rate-limit"], "default": "unlimited (50 threads)"},
+    "dirsearch": {"per_second": ["--max-rate"], "default": "unlimited (25 threads)"},
+    "arjun": {"per_second": ["--rate-limit"], "default": "9999/s"},
+    "nmap": {"per_second": ["--max-rate"], "floor_per_second": ["--min-rate"], "default": "unlimited (timing template)"},
+    "masscan": {"per_second": ["--rate", "--max-rate"], "default": "100/s"},
+    "naabu": {"per_second": ["-rate"], "default": "1000/s"},
+    "zmap": {"per_second": ["-r", "--rate"], "default": "unlimited"},
+    "sqlmap": {"delay_seconds": ["--delay"], "threads": ["--threads"], "default_threads": 1, "default": "as fast as the target answers"},
+    "commix": {"delay_seconds": ["--delay"], "default_threads": 1, "default": "as fast as the target answers"},
+    "xsstrike": {"delay_seconds": ["-d", "--delay"], "threads": ["-t", "--threads"], "default_threads": 2, "default": "as fast as the target answers"},
+    "gobuster": {"delay": ["--delay"], "threads": ["-t", "--threads"], "default_threads": 10, "default": "unlimited (10 threads)"},
+    "wfuzz": {"delay_seconds": ["-s"], "threads": ["-t"], "default_threads": 10, "default": "unlimited (10 threads)"},
+    "dalfox": {"delay_ms": ["--delay"], "threads": ["-w", "--worker"], "default_threads": 100, "default": "unlimited (100 workers)"},
+    "nikto": {"delay_seconds": ["-Pause"], "default_threads": 1, "default": "as fast as the target answers"},
+    "wpscan": {"delay_ms": ["--throttle"], "threads": ["-t", "--max-threads"], "default_threads": 5, "default": "unlimited (5 threads)"},
+    "dirb": {"delay_ms": ["-z"], "default_threads": 1, "default": "as fast as the target answers"},
+    "authz_replay": {"per_second": ["--rate"], "default": "1/s"}
+  },
+
+  "implicit_target_programs": {
+    "aws": "aws",
+    "gcloud": "gcp",
+    "az": "azure",
+    "wrangler": "cloudflare",
+    "kubectl": "*",
+    "oc": "*",
+    "helm": "*"
+  },
+
+  "third_party_default": [
+    "crt.sh", "rdap.org", "api.bgpview.io", "bgp.he.net", "ipinfo.io", "ip-api.com", "whois.iana.org",
+    "services.nvd.nist.gov", "nvd.nist.gov", "www.cve.org", "cveawg.mitre.org", "cve.mitre.org", "api.first.org", "www.first.org", "epss.cyentia.com", "www.cisa.gov", "attack.mitre.org", "raw.githubusercontent.com", "github.com", "api.github.com", "gist.github.com", "gist.githubusercontent.com", "objects.githubusercontent.com", "codeload.github.com", "www.exploit-db.com", "exploit-db.com", "gitlab.com",
+    "mb-api.abuse.ch", "bazaar.abuse.ch", "urlhaus-api.abuse.ch", "urlhaus.abuse.ch", "threatfox-api.abuse.ch", "threatfox.abuse.ch", "feodotracker.abuse.ch", "sslbl.abuse.ch", "www.virustotal.com", "virustotal.com", "api.abuseipdb.com", "www.abuseipdb.com", "api.greynoise.io", "viz.greynoise.io", "api.shodan.io", "internetdb.shodan.io", "search.censys.io", "api.censys.io", "otx.alienvault.com", "www.hybrid-analysis.com", "tria.ge", "any.run", "app.any.run", "malshare.com", "www.malware-bazaar.com", "urlscan.io", "pulsedive.com", "api.pulsedive.com", "www.talosintelligence.com", "talosintelligence.com", "lots-project.com", "lolbas-project.github.io", "gtfobins.github.io",
+    "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "registry.yarnpkg.com", "proxy.golang.org", "sum.golang.org", "crates.io", "static.crates.io", "rubygems.org", "nuget.org", "api.nuget.org", "ghcr.io", "hub.docker.com", "registry-1.docker.io", "auth.docker.io", "index.docker.io", "mcr.microsoft.com", "quay.io", "osv.dev", "api.osv.dev", "deps.dev", "security.snyk.io", "advisories.github.com", "pkg.go.dev",
+    "web.archive.org", "archive.org", "archive.ph", "dns.google", "cloudflare-dns.com", "1.1.1.1", "8.8.8.8", "9.9.9.9", "www.cloudflare.com",
+    "www.eicar.org", "eicar.org", "hackerone.com", "api.hackerone.com", "docs.aws.amazon.com", "aws.amazon.com", "learn.microsoft.com", "cloud.google.com", "developers.cloudflare.com", "owasp.org", "cheatsheetseries.owasp.org", "www.sigmahq.io", "sigmahq.io", "yara.readthedocs.io", "docs.suricata.io", "www.elastic.co", "www.splunk.com", "research.splunk.com",
+    "code.claude.com", "docs.claude.com", "docs.anthropic.com", "www.anthropic.com", "api.anthropic.com", "statsig.anthropic.com", "sentry.io"
+  ],
+
+  "impact": {
+    "nmap": "TCP/UDP probes to every listed port on each target; generates IDS alerts and connection logs; minutes per host",
+    "masscan": "very high-rate SYN probes; can saturate links and trip rate limiters; use only with --rate agreed in ROE",
+    "nuclei": "hundreds of HTTP requests per host matching vulnerability templates; some templates are intrusive",
+    "nikto": "thousands of HTTP requests to one host; noisy; may hit admin endpoints",
+    "ffuf": "high-volume HTTP requests for content discovery; may cause load and log flooding",
+    "gobuster": "high-volume HTTP or DNS requests for discovery",
+    "feroxbuster": "high-volume recursive HTTP discovery",
+    "sqlmap": "many crafted requests to one parameter; blind techniques use timing; may write to the database if --risk or state-changing options are used",
+    "wpscan": "many HTTP requests enumerating plugins, themes, and users",
+    "hydra": "credential testing; can lock accounts; must follow ROE spray cadence",
+    "msfconsole": "exploit execution; may crash the service or leave artefacts; operator executes unless lab",
+    "netexec": "authentication attempts and enumeration against SMB/WinRM/LDAP/MSSQL; can lock accounts",
+    "bloodhound-python": "bulk LDAP reads of users, groups, computers, sessions; noisy in AD logs",
+    "testssl": "many TLS handshakes with varying parameters; harmless but visible",
+    "zap-baseline": "passive spider and scan; hundreds of requests",
+    "amass": "DNS resolution and brute force against the target's name servers when active modes are used",
+    "subfinder": "passive sources plus resolution of discovered names",
+    "httpx": "one or more HTTP requests to each listed host",
+    "cape-submit": "sample executes inside the sandbox VM; network access as declared under sandbox in scope.yaml",
+    "vmrun": "sandbox VM control; the sample runs",
+    "vboxmanage": "sandbox VM control; the sample runs",
+    "msfvenom": "generates a payload file locally; delivery and execution are separate Tier 3 actions",
+    "curl": "single HTTP request to the target",
+    "ssh": "interactive access to the host; every command inside the session is unlogged by this gate",
+    "aws": "AWS API call against the in-scope account",
+    "frida": "instruments the app process on your own test device; the app keeps talking to its backend as normal",
+    "objection": "instruments the app process on your own test device (pinning bypass, storage of your own account)",
+    "cast": "JSON-RPC to the named node; send or publish broadcasts a signed transaction",
+    "forge": "compiles and tests locally; --broadcast sends the script's transactions to the RPC",
+    "adb": "commands to your own attached test device or emulator",
+    "interactsh-client": "registers with and polls your own interactsh server for callbacks",
+    "authz_replay": "sends every request in the replay set once per session (owner, other test accounts, anonymous if asked), sequentially at --rate; write requests repeat once per session"
+  }
+}

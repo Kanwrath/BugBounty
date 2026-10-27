@@ -1,0 +1,7 @@
+# Tooling for validation, hooks, and pre-commit. Install with:
+#   pip install -r requirements-dev.txt
+pre-commit>=4.6.2
+jsonschema>=4.26.0
+PyYAML>=6.0.3
+check-jsonschema>=0.38.2
+cvss>=3.6

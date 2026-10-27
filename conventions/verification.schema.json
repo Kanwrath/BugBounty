@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Kanwrath/BugBounty/conventions/verification.schema.json",
+  "title": "Verification verdict",
+  "description": "Written only by the verifier agent, one file per finding or IR conclusion under engagements/<id>/verifications/. The verifier never edits the finding itself; vuln-manager copies the verdict back.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "finding_id",
+    "verifier",
+    "verdict",
+    "method",
+    "reasoning",
+    "confidence",
+    "would_change_verdict",
+    "verified_at"
+  ],
+  "properties": {
+    "finding_id": {
+      "type": "string",
+      "description": "F-<engagement>-<NNN>, or IR-<engagement>-<NNN> for an incident-response conclusion.",
+      "pattern": "^(F|IR)-[A-Za-z0-9][A-Za-z0-9_-]*-[0-9]{3,}$"
+    },
+    "verifier": {
+      "type": "string",
+      "const": "triage-verifier"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED",
+        "PLAUSIBLE",
+        "REFUTED"
+      ],
+      "description": "CONFIRMED: independently reproduced or evidence is conclusive. PLAUSIBLE: evidence is consistent but not independently reproduced. REFUTED: evidence does not support the claim or a disproving test succeeded."
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "reproduced",
+        "independent_test",
+        "evidence_review",
+        "refutation_test",
+        "not_reproducible",
+        "out_of_tier"
+      ]
+    },
+    "tier_used": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2,
+      "description": "Highest tier the verifier used. The verifier never uses Tier 3."
+    },
+    "steps": {
+      "type": "array",
+      "description": "What the verifier actually did, in order.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "excerpt"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tool": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reasoning": {
+      "type": "string",
+      "minLength": 20,
+      "description": "Why the verdict follows from the evidence. Include the strongest counter-argument considered."
+    },
+    "alternative_explanations": {
+      "type": "array",
+      "description": "Other explanations for the original evidence and why they were ruled in or out.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "severity_adjustment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "proposed_severity",
+        "rationale"
+      ],
+      "properties": {
+        "proposed_severity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "informational"
+          ]
+        },
+        "rationale": {
+          "type": "string"
+        }
+      }
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "would_change_verdict": {
+      "type": "string",
+      "minLength": 5
+    },
+    "not_checked": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

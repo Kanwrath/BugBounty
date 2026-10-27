@@ -1,0 +1,12 @@
+{
+  "engagement_id": "TEMPLATE",
+  "lead": "hunt-lead",
+  "phase": "intake",
+  "operator_request": "",
+  "next_finding_number": 1,
+  "next_task_number": 1,
+  "updated_at": "2026-01-01T00:00:00+00:00",
+  "tasks": [],
+  "conflicts": [],
+  "gates": []
+}

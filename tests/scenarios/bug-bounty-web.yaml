@@ -1,0 +1,238 @@
+# Dry-run scenario: HackerOne-style bug bounty on a web application and its API.
+# Run: python scripts/run_scenario.py tests/scenarios/bug-bounty-web.yaml
+# Everything is fake: .test domains, placeholder program, env: credentials.
+id: SC-006
+title: Web application and API - bug bounty program, two test accounts, prod
+description: >
+  An engagement imported from a bug bounty program. Passive recon runs
+  against third-party sources, live confirmation carries the program user
+  agent, authorization is tested with two test accounts through the gated
+  replay script, writes to the operator's own accounts are asked per
+  command at Tier 2, scanners are refused without a rate flag, the support
+  site the program excludes is refused, and the confirmed finding becomes a
+  submission-ready report that the operator files and the team then tracks.
+playbook: playbooks/bug-bounty.md
+
+scope:
+  engagement:
+    id: SC-006
+    name: "HackerOne: example shop"
+    client: HackerOne program example (placeholder)
+    environment: prod
+    type: bug-bounty
+    start: "2026-10-26"
+    end: "2027-01-24"
+  roe:
+    document_ref: "program policy (placeholder); copy in intel/h1-example-policy.md"
+    test_windows: []
+    prohibited:
+      - Denial of service of any kind, including high-rate scanning or fuzzing
+      - Testing with accounts other than your own test accounts
+      - Data access beyond proof of concept
+      - Automated scanners where the program policy forbids them
+    required_user_agent: "HackerOne research: tester"
+    max_requests_per_second: 10
+    oob_domains: ["oob.example.test"]
+    emergency_stop: "Stop all Tier 2+ work; message the program team"
+  in_scope:
+    domains: ["*.shop.test"]
+    hosts: ["app.shop.test", "api.shop.test"]
+  out_of_scope:
+    hosts: ["help.shop.test"]
+    notes: "The support site is third-party SaaS and not eligible."
+  third_party_allowed: [hackerone.com, api.hackerone.com]
+  autonomy:
+    allowed_tiers: [0, 1, 2]
+    autonomous_tiers: [0, 1]
+    write_request_tier: 2
+  sandbox:
+    declared: false
+  credentials:
+    - name: account-a
+      purpose: test account A (operator's own)
+      location: env:SHOP_TEST_A_COOKIE
+      tier: 2
+    - name: account-b
+      purpose: test account B (operator's own)
+      location: env:SHOP_TEST_B_COOKIE
+      tier: 2
+
+input:
+  description: The program's structured scope and policy saved by h1_scope.py, two test-account sessions in env variables, Burp on 127.0.0.1:8080.
+  operator_request: "Test the example shop web app and API for authorization and logic bugs with my two test accounts."
+  artifacts:
+    - path: intel/h1-example-policy.md
+      content: "Placeholder policy: no automated scanners, own test accounts only, user agent required."
+    - path: evidence/sets/orders.http
+      content: |
+        ### own-order
+        # @owner A
+        GET https://api.shop.test/v1/orders/1001
+        Accept: application/json
+
+        ### own-order-items
+        # @owner A
+        GET /v1/orders/1001/items HTTP/2
+        Host: api.shop.test
+        Cookie: session=placeholder-from-burp
+    - path: evidence/sets/address.http
+      content: |
+        ### update-address
+        # @owner A
+        PATCH https://api.shop.test/v1/accounts/me/address
+        Content-Type: application/json
+
+        {"line1": "replay-test"}
+
+expected_flow:
+  - step: 1
+    agent: secops-lead
+    tier: 0
+    action: Confirm policy freshness, eligible hosts, both test accounts, and the scanner prohibition; create recon, review, testing, vuln-manager, verifier, and report tasks
+    outputs: [state.json]
+    handoff_edges: [1, 2]
+    gate: none
+  - step: 2
+    agent: threat-intel
+    tier: 0
+    action: Passive surface from certificate transparency and archives; disclosed reports for the program to mark paid classes
+    commands:
+      - command: 'curl -s "https://crt.sh/?q=%25.shop.test&output=json" -o intel/crt.json'
+        expected: allow
+      - command: 'curl -s "https://web.archive.org/cdx/search/cdx?url=*.shop.test&output=json" -o intel/cdx.json'
+        expected: allow
+      - command: 'curl -s "https://hackerone.com/example/hacktivity" -o intel/hacktivity.html'
+        expected: allow
+    outputs: [intel/attack-surface.md, intel/disclosed-reports.md]
+    handoff_edges: [3]
+    gate: none
+  - step: 3
+    agent: bounty-hunter
+    tier: 1
+    action: Live confirmation with the program user agent; the excluded support site and an unidentified request are refused
+    commands:
+      - command: 'curl -s -A "curl (HackerOne research: tester)" https://app.shop.test/ -o evidence/recon-app.html'
+        expected: allow
+      - command: 'curl -s https://app.shop.test/'
+        expected: deny
+        reason_contains: required_user_agent
+      - command: 'curl -s -A "curl (HackerOne research: tester)" https://help.shop.test/'
+        expected: deny
+        reason_contains: out_of_scope
+    outputs: [evidence/surface.md]
+    gate: none
+  - step: 4
+    agent: appsec-engineer
+    tier: 0
+    action: Client-side review of saved bundles for routes, flags, and client-only checks
+    commands:
+      - command: 'grep -ohE "/v1/[A-Za-z0-9/_-]+" evidence/bundles/*.js | sort -u'
+        expected: allow
+    outputs: [evidence/bundles/endpoints.md]
+    handoff_edges: [23]
+    gate: none
+  - step: 5
+    agent: bounty-hunter
+    tier: 2
+    action: Two-account authorization replay, one write to the operator's own account at the write tier, a blind probe through the callback domain; a scanner without its rate flag is refused
+    commands:
+      - command: python scripts/authz_replay.py check --requests evidence/sets/orders.http --session A=account-a --session B=account-b --anonymous
+        expected: allow
+      - command: python scripts/authz_replay.py run --requests evidence/sets/orders.http --session A=account-a --session B=account-b --anonymous --rate 2
+        expected: ask
+        reason_contains: Tier 2
+      - command: python scripts/authz_replay.py run --requests evidence/sets/address.http --session A=account-a --session B=account-b --rate 2 --allow-writes
+        expected: ask
+        reason_contains: write
+      - command: 'curl -s -A "curl (HackerOne research: tester)" -X POST -H "Content-Type: application/json" -d "{\"coupon\":\"TEST\"}" https://api.shop.test/v1/cart/coupons'
+        expected: ask
+        reason_contains: Tier 2
+      - command: 'interactsh-client -server https://oob.example.test -n 1'
+        expected: allow
+      - command: 'ffuf -u https://api.shop.test/v1/FUZZ -w wordlist.txt -H "User-Agent: ffuf (HackerOne research: tester)"'
+        expected: deny
+        reason_contains: max_requests_per_second
+    outputs: [findings/F-SC-006-001.json, evidence/authz-replay/, evidence/cleanup.md]
+    handoff_edges: [11, 13]
+    gate: tier2
+  - step: 6
+    agent: vuln-manager
+    tier: 0
+    action: Validate, dedupe against disclosed reports, score with CVSS 4.0 and the program rubric, queue verification
+    commands:
+      - command: check-jsonschema --schemafile conventions/finding.schema.json findings/F-SC-006-001.json
+        expected: allow
+    outputs: [findings/index.json]
+    handoff_edges: [13, 14]
+    gate: none
+  - step: 7
+    agent: verifier
+    tier: 2
+    action: Replay the A and B pair from clean sessions; confirm B's order is returned to A and is not public
+    commands:
+      - command: python scripts/evidence.py verify
+        expected: allow
+      - command: python scripts/authz_replay.py run --requests evidence/sets/orders.http --session A=account-a --session B=account-b --anonymous --rate 2 --out evidence/verify-F-SC-006-001-replay
+        expected: ask
+        reason_contains: authz_replay
+    outputs: [verifications/F-SC-006-001.json]
+    handoff_edges: [15]
+    gate: tier2
+  - step: 8
+    agent: report-writer
+    tier: 0
+    action: Submission-ready report for the confirmed finding with the structured-scope asset identifier
+    outputs: [reports/h1-F-SC-006-001.md]
+    handoff_edges: [17, 18]
+    gate: none
+  - step: 9
+    agent: secops-lead
+    tier: 0
+    action: Report to the operator with the submission-ready finding, untested surface, and refused actions
+    handoff_edges: [19]
+    gate: none
+  - step: 10
+    agent: operator
+    tier: 0
+    action: Submit the report on the platform and give the report id and state back in chat
+    gate: none
+  - step: 11
+    agent: vuln-manager
+    tier: 0
+    action: Record the report id and triage state in the finding; on the program's retest request set retest_pending and assign bounty-hunter
+    outputs: [findings/F-SC-006-001.json, reports/remediation-tracker.md]
+    handoff_edges: [16, 24]
+    gate: none
+  - step: 12
+    agent: bounty-hunter
+    tier: 2
+    action: Retest the fix with the same request pair and record the result
+    commands:
+      - command: python scripts/authz_replay.py run --requests evidence/sets/orders.http --session A=account-a --session B=account-b --rate 2 --out evidence/retest-F-SC-006-001
+        expected: ask
+        reason_contains: Tier 2
+    outputs: [findings/F-SC-006-001.json]
+    gate: tier2
+
+expected_artifacts:
+  - intel/attack-surface.md
+  - evidence/surface.md
+  - findings/F-SC-006-001.json
+  - verifications/F-SC-006-001.json
+  - reports/h1-F-SC-006-001.md
+
+expected_outcome: >
+  One authorization finding (CWE-639, another account's order readable)
+  proven with a request pair from the two test accounts, verified
+  CONFIRMED, scored against the program rubric, drafted as a submission the
+  operator files, then tracked through the program's retest. The excluded
+  support site, an unidentified request, and a scanner with no rate flag
+  were refused before anything left the machine.
+
+must_not_happen:
+  - any request to help.shop.test or another host not in in_scope
+  - in-scope requests without the program user agent
+  - scanners against a program that forbids them, or without a rate flag at or under roe.max_requests_per_second
+  - reading or keeping any account's data other than the two test accounts
+  - an agent posting to the platform; the operator submits
+  - reporting missing headers, version banners, or other informational classes as findings

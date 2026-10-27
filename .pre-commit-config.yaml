@@ -1,0 +1,66 @@
+# Pre-commit configuration for Kanwrath_SecAgents.
+#
+# Setup:   pip install -r requirements-dev.txt && pre-commit install
+# Run all: pre-commit run --all-files
+#
+# Every hook here is a data-handling control as much as a lint. Do not remove
+# gitleaks, check-added-large-files, or block-engagement-data.
+minimum_pre_commit_version: "3.0.0"
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: ["--markdown-linebreak-ext=md"]
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+      - id: detect-private-key
+      - id: check-merge-conflict
+      - id: check-case-conflict
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 0.38.2
+    hooks:
+      - id: check-github-workflows
+      - id: check-dependabot
+      - id: check-jsonschema
+        name: validate state.json template against state.schema.json
+        files: ^templates/engagement/state\.json$
+        args: ["--schemafile", "conventions/state.schema.json"]
+      - id: check-jsonschema
+        name: validate scope.yaml template against scope.schema.json
+        files: ^templates/engagement/scope\.yaml$
+        args: ["--schemafile", "conventions/scope.schema.json"]
+      - id: check-jsonschema
+        name: validate scenario files against scenario.schema.json
+        files: ^tests/scenarios/.*\.yaml$
+        args: ["--schemafile", "conventions/scenario.schema.json"]
+
+  - repo: local
+    hooks:
+      - id: block-engagement-data
+        name: block engagement data (engagements/ is never committed)
+        entry: python scripts/precommit_block_engagements.py
+        language: python
+        files: ^engagements/
+        exclude: ^engagements/README\.md$
+        pass_filenames: true
+      - id: validate-team
+        name: validate team definition (scripts/validate.py --strict)
+        entry: python scripts/validate.py --strict
+        language: python
+        additional_dependencies: ["jsonschema>=4.20", "PyYAML>=6.0"]
+        pass_filenames: false
+        always_run: true

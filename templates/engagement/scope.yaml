@@ -1,0 +1,142 @@
+# Engagement scope. Validated against conventions/scope.schema.json.
+# Every agent reads this before acting; the hooks enforce it mechanically.
+#
+# scripts/new-engagement rewrites the engagement `id`, `name`, `environment`,
+# `type`, `start`, `end`, and the autonomy block. Edit everything else by
+# hand before the first task.
+#
+# Example values below use RFC 5737 documentation ranges and .test domains.
+# Replace them. Never put a credential in this file; reference where it lives.
+
+engagement:
+  id: TEMPLATE
+  name: Template engagement
+  client: Example Client (placeholder)
+  environment: prod            # lab | staging | prod. Only lab permits autonomous Tier 3.
+  type: mixed                  # pentest | web-pentest | incident-response | malware-analysis |
+                               # code-review | cloud-review | detection-engineering | threat-hunt |
+                               # mobile-pentest | smart-contract-review | bug-bounty | ctf | mixed
+  start: "2026-01-01"          # quoted so YAML keeps dates as strings for schema validation
+  end: "2026-01-31"
+  operator: operator
+
+roe:
+  document_ref: "ROE-0000 (signed copy stored outside this repository)"
+  signed_by: "Placeholder Name, Example Client"
+  signed_at: "2026-01-01"
+  test_windows: []             # Empty means any time. Otherwise list {start, end} in ISO 8601 with offset.
+  # test_windows:
+  #   - start: 2026-01-06T09:00:00-05:00
+  #     end: 2026-01-06T18:00:00-05:00
+  #     note: business hours, client SOC notified
+  prohibited:
+    - Denial of service of any kind
+    - Social engineering of staff
+    - Data exfiltration beyond proof of access (row counts, filenames, hashes)
+    - Persistence mechanisms
+  agreed_evasion: []           # Monitoring-evasion techniques the ROE explicitly allows. Empty means none.
+  # required_user_agent: "HackerOne research: yourname"   # bug bounty: in-scope HTTP requests must carry this
+  # max_requests_per_second: 10   # cap per command; scanners must set a rate flag at or under it (nuclei -rl, ffuf -rate, nmap --max-rate)
+  # oob_domains: [oob.example.test]   # your own callback server (self-hosted interactsh); hosts under it are not targets
+  notify_before_tier3: true
+  emergency_stop: "Email security@example.test and call the client-escalation contact; stop all Tier 2+ work immediately"
+
+contacts:
+  - role: operator
+    name: Operator
+    channel: email
+    value: operator@example.test
+  - role: client-primary
+    name: Placeholder Name
+    channel: email
+    value: security@example.test
+  - role: client-escalation
+    name: Placeholder Escalation
+    channel: phone
+    value: "+1-555-0100"
+
+in_scope:
+  domains:
+    - example.test
+    - "*.example.test"         # wildcard covers subdomains and the apex
+  hosts:
+    - app01.example.test
+  ip_ranges:
+    - 192.0.2.0/24
+  urls:
+    - https://app.example.test/
+  cloud_accounts:
+    - provider: aws              # aws | aws-lightsail | cloudflare | gcp | azure | other
+      account_id: "111111111111"
+      regions: [us-east-1]
+      read_only_role: arn:aws:iam::111111111111:role/SecurityAudit
+  repositories:
+    - https://github.com/example-org/example-app
+  mobile_apps: []              # package or bundle ids, e.g. google_play_app_id:test.example.app
+  contracts: []                # smart contracts, one entry per deployment:
+  #   - chain: ethereum
+  #     address: "0x1111111111111111111111111111111111111111"
+  #     name: Example token
+  notes: Staging mirrors production; prefer staging for Tier 2 web testing.
+
+out_of_scope:
+  domains:
+    - corp.example.test
+  hosts: []
+  ip_ranges:
+    - 192.0.2.250/32           # client backup server, explicitly excluded
+    - 198.51.100.0/24          # third-party managed, not authorised
+  urls:
+    - https://app.example.test/admin/billing
+  notes: Anything not listed under in_scope is out of scope. This list records explicit exclusions.
+
+third_party_allowed: []        # Extra enrichment hosts beyond hooks/tiers.json third_party_default.
+
+autonomy:
+  allowed_tiers: [0, 1, 2, 3]  # Tiers permitted at all. Remove 3 for review-only engagements.
+  autonomous_tiers: [0, 1]     # Run without a prompt when the target is in scope. Lab default: [0, 1, 2, 3].
+  write_request_tier: 3        # POST/PUT/PATCH/DELETE to in-scope hosts. 2 for bug bounty testing with your own accounts.
+  operator_executes_tier3: true
+  # standing_approvals:        # Read-only work that needs no plan. Not read by the gate yet (hooks/README.md, plans).
+  #   - name: own-session reads
+  #     hosts: [api.example.test]
+  #     methods: [GET, HEAD, OPTIONS]
+  #     accounts: [account-a]
+  #     max_rate_per_second: 2
+
+sandbox:
+  declared: false              # Must be true before any sample is executed.
+  name: ""
+  type: vm-isolated            # vm-isolated | cape | cuckoo | docker-nonet | hardware-isolated | cloud-sandbox | other
+  network: none                # none | isolated | simulated-internet | filtered-internet
+  snapshot: ""
+  notes: ""
+
+credentials:                   # References only. The secret lives in the location named here.
+  - name: app-test-user
+    purpose: authenticated web testing against app.example.test (staging)
+    location: env:APP_TEST_PASSWORD
+    tier: 2
+  - name: aws-read-only
+    purpose: read-only cloud configuration review
+    location: env:AWS_PROFILE
+    tier: 1
+
+log_sources:
+  - name: sentinel-prod
+    kind: siem
+    query_language: kql
+    location: workspace example-prod (reference only)
+    retention_days: 90
+  - name: cloudtrail-org
+    kind: cloudtrail
+    query_language: other
+    location: s3://example-cloudtrail-bucket/ (reference only)
+    retention_days: 365
+
+evidence:
+  retention_days: 90
+  hash_algorithm: sha256
+  custody_required: true
+
+notes: ""

@@ -1,0 +1,111 @@
+# ---------------------------------------------------------------------------
+# Kanwrath_SecAgents .gitignore
+# This repo holds the TEAM DEFINITION only. Engagement data never gets committed.
+# See engagements/README.md and SECURITY.md for the data-handling policy.
+# ---------------------------------------------------------------------------
+
+# Engagement data: everything under engagements/ except the README
+engagements/*
+!engagements/README.md
+
+# Secrets, credentials, keys
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+*.jks
+*.kdbx
+*.ovpn
+*.gpg
+*.asc
+secrets/
+**/secrets/
+credentials.json
+*.credentials
+id_rsa*
+id_ed25519*
+
+# Evidence, samples, captures, images (never commit; engagements/ covers the rest)
+**/samples/
+**/evidence/
+!templates/engagement/samples/
+!templates/engagement/evidence/
+*.exe
+*.dll
+*.bin
+*.elf
+*.apk
+*.ipa
+*.msi
+*.scr
+*.zip
+*.7z
+*.rar
+*.tar
+*.tgz
+*.gz
+*.pcap
+*.pcapng
+*.cap
+*.mem
+*.dmp
+*.vmem
+*.vmsn
+*.vmss
+*.e01
+*.ex01
+*.l01
+*.aff4
+*.raw
+*.dd
+*.img
+*.iso
+*.vhd
+*.vhdx
+*.vmdk
+*.ova
+*.ovf
+*.lime
+*.evtx
+*.hiv
+*.sqlite
+*.db
+
+# OS and editor junk
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+*.sublime-*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Claude Code local overrides (machine-specific, may contain paths/tokens)
+.claude/settings.local.json
+
+# Scratch
+tmp/
+scratch/
+*.log
+!templates/engagement/approvals.log

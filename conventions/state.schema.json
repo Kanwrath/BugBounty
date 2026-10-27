@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Kanwrath/BugBounty/conventions/state.schema.json",
+  "title": "Engagement task board (state.json)",
+  "description": "Exported view of hunt.db, written by scripts/hunt/db.py export. Agents never edit this file; they use the CLI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "engagement_id",
+    "phase",
+    "updated_at",
+    "tasks"
+  ],
+  "properties": {
+    "engagement_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lead": {
+      "type": "string",
+      "const": "hunt-lead"
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "intake",
+        "recon",
+        "analysis",
+        "testing",
+        "containment",
+        "verification",
+        "reporting",
+        "retest",
+        "closed"
+      ]
+    },
+    "operator_request": {
+      "type": "string",
+      "description": "The operator's request, verbatim, as received by secops-lead."
+    },
+    "scope_confirmed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "next_finding_number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Next NNN to use in F-<engagement>-NNN. Increment after allocating."
+    },
+    "next_task_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/task"
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "description": "Disagreements between agents and how secops-lead resolved them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "between",
+          "summary",
+          "status"
+        ],
+        "properties": {
+          "between": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "$ref": "#/$defs/agent"
+            }
+          },
+          "summary": {
+            "type": "string"
+          },
+          "finding_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "resolved"
+            ]
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "description": "Approval gates raised to the operator and their outcome.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "tier",
+          "summary",
+          "status"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "pattern": "^T-[0-9]{3,}$"
+          },
+          "tier": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 3
+          },
+          "summary": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "delegated"
+            ]
+          },
+          "raised_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "agent": {
+      "type": "string",
+      "enum": [
+        "hunt-lead",
+        "program-analyst",
+        "surface-mapper",
+        "app-mapper",
+        "hunt-planner",
+        "authz-tester",
+        "auth-tester",
+        "logic-tester",
+        "injection-tester",
+        "client-tester",
+        "triage-verifier",
+        "report-drafter",
+        "operator"
+      ]
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "owner",
+        "status",
+        "created_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^T-[0-9]{3,}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3
+        },
+        "owner": {
+          "$ref": "#/$defs/agent"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "assigned",
+            "in_progress",
+            "blocked",
+            "awaiting_approval",
+            "done",
+            "cancelled"
+          ]
+        },
+        "tier_max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Highest autonomy tier this task is expected to need."
+        },
+        "playbook": {
+          "type": "string",
+          "description": "playbooks/<name>.md driving this task, if any."
+        },
+        "brief": {
+          "type": "string",
+          "description": "What the owner must do, what good looks like, and what is out of bounds."
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^T-[0-9]{3,}$"
+          }
+        },
+        "inputs": {
+          "type": "array",
+          "description": "Paths (relative to the engagement dir) the owner should read.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "description": "Paths the owner produced. Required when status is done.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "finding_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blocker": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completed_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "done"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "outputs",
+              "completed_at"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "blocked"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "blocker"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
