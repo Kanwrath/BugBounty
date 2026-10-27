@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Kanwrath/BugBounty/conventions/plan.schema.json",
+  "title": "Test plan (plans/P-NNN.yaml)",
+  "description": "What a tester may send under one operator approval. Written by hunt-planner, validated by scripts/hunt/plan.py, registered and approved through scripts/hunt/db.py. A plan can only narrow what scope.yaml already allows; it never adds a host, account, method, rate, or callback domain.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "engagement", "title", "hypotheses", "envelope", "stop_conditions", "dry_run", "cleanup"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^P-[0-9]{3,}$" },
+    "engagement": { "type": "string", "minLength": 1, "description": "Must equal scope.yaml engagement.id." },
+    "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+    "objective": {
+      "type": "string",
+      "description": "The proof this plan is after, in one or two sentences: what request pair, what response difference."
+    },
+    "hypotheses": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^H-[0-9]{3,}$" }
+    },
+    "task_id": { "type": "string", "pattern": "^T-[0-9]{3,}$" },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosts", "methods", "max_rate_per_second", "max_requests", "payload_classes", "tools"],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Exact hostnames or https URL prefixes. Every entry must classify as in scope; wildcards are not allowed in a plan.",
+          "items": { "type": "string", "pattern": "^(https?://[a-z0-9.-]+(:[0-9]{1,5})?(/[^\\s]*)?|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)$" }
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "DELETE is never in a plan.",
+          "items": { "type": "string", "enum": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"] }
+        },
+        "accounts": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Names from scope.yaml credentials[]. Empty with anonymous false means no authenticated request.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "anonymous": { "type": "boolean", "default": false },
+        "max_rate_per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 50 },
+        "max_requests": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "payload_classes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "authz_replay", "auth_flow", "logic_sequence", "injection_probe", "ssrf_oob", "xss_marker",
+              "cors_origin", "open_redirect", "graphql_introspection", "content_discovery", "header_probe",
+              "rate_probe", "parameter_discovery", "cache_probe"
+            ]
+          }
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Program names as hooks/tiers.json knows them (curl, httpx, authz_replay, nuclei, ...) plus burp_send for Burp MCP sends.",
+          "items": { "type": "string", "pattern": "^[a-z0-9_.-]+$" }
+        },
+        "oob": { "type": "boolean", "default": false, "description": "Payloads may call back to roe.oob_domains. Never any other callback host." },
+        "time_box_minutes": { "type": "integer", "minimum": 5, "maximum": 1440 }
+      }
+    },
+    "stop_conditions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 3 }
+    },
+    "dry_run": {
+      "type": "array",
+      "description": "The exact traffic this plan will send, from each tool's check mode. Filled by `plan.py dry-run`.",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hosts", "requests"],
+        "properties": {
+          "file": { "type": "string", "description": "A request set (.http) relative to the engagement directory." },
+          "command": { "type": "string", "description": "A single gated command, written literally, when there is no request set." },
+          "requests": { "type": "integer", "minimum": 1 },
+          "writes": { "type": "integer", "minimum": 0, "default": 0 },
+          "sessions": { "type": "integer", "minimum": 1, "default": 1, "description": "Accounts the set is replayed as, including anonymous." },
+          "hosts": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    },
+    "cleanup": { "type": "string", "minLength": 3, "description": "What the tester deletes or resets in the operator's own accounts afterwards, or why nothing." },
+    "notes": { "type": "string" }
+  }
+}

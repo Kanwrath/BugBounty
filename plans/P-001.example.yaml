@@ -1,0 +1,36 @@
+# Example test plan. Fake data only: .test domains, placeholder accounts.
+# Real plans live in engagements/<id>/plans/ and are gitignored.
+# Lifecycle: plan.py new -> plan.py dry-run -> plan.py validate -> db.py plan register
+#            -> operator: db.py plan approve P-001 --by <name> -> testers run inside the envelope.
+id: P-001
+engagement: EX-PLAN
+title: Object-level authorization on the orders API
+objective: >
+  Prove that account B (or an anonymous caller) receives account A's order
+  resources from /v1/orders/{id}; one confirmed request pair per endpoint.
+hypotheses: [H-001]
+task_id: T-004
+envelope:
+  hosts: [api.shop.test]
+  methods: [GET, HEAD]
+  accounts: [account-a, account-b]
+  anonymous: true
+  max_rate_per_second: 2
+  max_requests: 40
+  payload_classes: [authz_replay]
+  tools: [authz_replay, burp_send]
+  oob: false
+  time_box_minutes: 90
+stop_conditions:
+  - a response contains another user's data beyond the one proving pair (hash it, do not keep it)
+  - 429, a challenge page, or repeated 5xx
+  - the test account is blocked or logged out
+dry_run:
+  - file: evidence/sets/orders.http
+    requests: 2
+    writes: 0
+    sessions: 3
+    hosts: [api.shop.test]
+    sha256: 0000000000000000000000000000000000000000000000000000000000000000
+cleanup: read-only set; nothing created, nothing to delete
+notes: hosts are exact; wildcards are not allowed in a plan
