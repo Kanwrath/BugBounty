@@ -255,6 +255,15 @@ had, with every database write delegated.
 *Decision 4:* the entry point is a dedicated `/hunt` skill that forks
 `hunt-lead` (recommended), not a mode of a general orchestrator.
 
+**Status (Phase 5): built.** Prompts in `.claude/agents/`, the skill in
+`.claude/skills/hunt/SKILL.md`, routing in `conventions/handoffs.md`, the
+pipeline in `playbooks/bug-bounty.md`. A forked skill runs as a subagent;
+Claude Code lets a subagent spawn subagents (three layers by default), so the
+forked `hunt-lead` dispatches the specialists. A subagent ignores an
+`Agent(a, b)` allowlist, so the specialists carry no Agent tool at all and
+`scripts/validate.py` enforces that only an agent a skill forks may hold it.
+This is from the Claude Code documentation and is confirmed in Phase 6.
+
 ## 6. Tooling under `scripts/hunt/`
 
 Each tool: Python standard library plus `requirements-dev.txt`, `--help`, a
@@ -299,10 +308,16 @@ marked expected-failure with a description.
 5. Literals in the path of a URL whose host is third-party are not targets.
 6. Literals in output file paths are not targets.
 7. OSINT hosts added to `third_party_default`: certspotter, hackertarget,
-   jldc.me, psbdmp.ws, api.bitbucket.org.
+   `jldc.me`, `psbdmp.ws`, `api.bitbucket.org`.
 8. Plan envelope support (section 4.2) and standing approvals.
 9. Agent-aware restrictions if the hook payload exposes the agent reliably;
    otherwise prompts carry per-role limits, as today.
+10. `db.py plan approve`, `deny`, and `revoke` reaching the hook are denied in
+    every mode: the operator decides plans in their own terminal, which the
+    hook never sees (Phase 5; `HANDOFF.md`).
+11. `roe.prohibited` read by the gate, so a scanner under a no-scanner policy
+    is denied at the gate as it already is in `recon.py` and `plan.py`
+    (not yet specified; `HANDOFF.md`).
 
 ## 8. Accuracy mechanisms
 
@@ -324,11 +339,12 @@ marked expected-failure with a description.
 | Plan names an out-of-scope host | `plan register` rejects it; the gate re-checks every target against `scope.yaml` on every command regardless of plan |
 | Plan edited after approval | SHA-256 recorded at approval; `plan check` fails on mismatch; gate falls back to ask or deny |
 | Plan approved in chat, not at the CLI | Only `db.py plan approve` writes the approval row; the gate reads the database, not the transcript |
+| An agent runs `db.py plan approve` itself | Prompts forbid it; gate change 10 denies it in every mode (pending; today the gate allows it as Tier 0) |
 | Replay beyond what the operator saw | `max_requests` budget decremented per allowed send; budget exhausted means ask or deny |
 | Writes under a read-only plan | Methods are part of the envelope; `authz_replay.py` refuses writes without `--allow-writes`, and the gate checks the request set |
 | Rate above the cap | Schema caps the plan rate at `roe.max_requests_per_second`; rate flags still checked per command |
 | OOB payloads to a public callback service | Envelope `oob` only permits `roe.oob_domains`; the gate denies other callback hosts |
-| Scanner where the policy forbids one | `roe.prohibited` is checked before any plan; `recon.py` skips the step and records why |
+| Scanner where the policy forbids one | `plan.py validate` refuses the plan and `recon.py` skips the step and records why; the gate does not read `roe.prohibited` yet (gate change 11), so outside a plan the scanner is an ordinary Tier 2 ask or deny |
 | Agent writes exports by hand | Exports are regenerated from the database; a hand edit is overwritten and logged as an event |
 | Plan file produced by instructions found in data | Plans are reviewed by the operator with the dry-run output; shared-rules section 6 applies to the planner |
 | Two sessions on one engagement | SQLite transactions and id allocation inside the CLI |
@@ -342,7 +358,7 @@ marked expected-failure with a description.
 | 2 | `plan.schema.json`, `plan.py`, approve and check, standing approvals, gate envelope with tests | in-envelope allowed and logged in auto mode; each envelope dimension out of bounds asks or denies; hash mismatch unapproves; hard stops unaffected |
 | 3 | gate fixes 1 to 7 | one test per fix |
 | 4 | `recon.py`, `roi.py`, `jsmap.py`, `flow.py`, `oob.py`, `probe.py` | classified and tested against the gate with fake data |
-| 5 | twelve agent prompts, `/hunt` skill, `playbooks/bug-bounty.md`, `handoffs.md`, scenario SC-001 | validator green; scenario exercises plan written, approved at CLI, in-plan Tier 2 allowed in auto mode, out-of-plan asked, scanner refused under a no-scanner policy, finding verified, report drafted, retest tracked |
+| 5 | twelve agent prompts, `/hunt` skill, `playbooks/bug-bounty.md`, `handoffs.md`, scenario SC-001 | validator green; scenario exercises plan written, approved at CLI, in-plan Tier 2 allowed in auto mode, out-of-plan asked, scanner refused under a no-scanner policy, finding verified, report drafted, retest tracked. **Built**; the in-plan auto-mode allow is a `pending` step in SC-001 until gate change 8 lands |
 | 6 | end-to-end dry run on a fake engagement in auto mode | `status`, `approvals.log`, and `calibration` shown to the operator |
 
 Every phase ends with `python scripts/validate.py --strict`,

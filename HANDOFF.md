@@ -1,9 +1,9 @@
 # Handoff: BugBounty build, 2026-10-27
 
 Read this, then `CLAUDE.md`, then `docs/architecture.md`. Everything below is
-verified against the working tree at the time of writing. Phases 0 to 2 are
-committed on `main` (five commits, `5c3ee65` on top); Phase 4 is in the
-working tree, uncommitted, awaiting the operator's review.
+verified against the working tree at the time of writing. Phases 0 to 2 and
+Phase 4 are committed on `main` (nine commits, `444a475` on top); Phase 5 is
+in the working tree, uncommitted, awaiting the operator's review.
 
 ## Where things stand
 
@@ -18,17 +18,100 @@ working tree, uncommitted, awaiting the operator's review.
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
-| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, 58 new script tests and 7 gate tests (3 expected-failure). Two gate entries are operator work: see "Phase 4 gate entries" |
-| 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, scenario, `validate.py` adjustments | Not started. `validate.py --strict` fails until this phase |
+| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, committed; 58 new script tests and 7 gate tests (3 expected-failure). Two gate entries are operator work: see "Phase 4 gate entries" |
+| 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, `conventions/program.schema.json`, scenario SC-001, `validate.py` and `run_scenario.py` adjustments | **Done**, uncommitted. One gate entry is operator work: see "Phase 5 gate entry" |
 | 6 | End-to-end dry run | Not started |
 
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 178 run: OK, 18 expected failures (15 TestPlanEnvelope, 3 TestHuntScripts); TestShim skips where sh is not on PATH
-python -m unittest discover -s tests/scripts    # 135 pass (77 before Phase 4, + 1 db migration, 9 roi, 9 jsmap, 10 recon, 9 oob, 11 probe, 9 flow)
-python scripts/validate.py --strict             # fails, 23 errors: no agents, no playbooks, 1 scenario (expected until Phase 5)
+python -m unittest discover -s tests/hooks      # 179 run: OK, 19 expected failures (15 TestPlanEnvelope, 4 TestHuntScripts); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/scripts    # 147 pass (135 after Phase 4, + 7 run_scenario, + 5 validate)
+python scripts/validate.py --strict             # OK
+python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 6 pending gate changes at today's decision
 ```
+
+## Phase 5: what was built, and the choices behind it
+
+- **Prompts** in `.claude/agents/`, 650 to 920 words each. Sections: Mission,
+  Entry criteria, Tools, Procedure, Exit criteria (definition of done),
+  Handoff, Never, Uncertainty. Testers say what the pending gate changes do
+  to them and to report denials, not rework them.
+- **Agent tool.** A skill with `context: fork` runs as a subagent, and Claude
+  Code allows subagents to spawn subagents (three layers by default), so the
+  forked `hunt-lead` dispatches the team. A subagent ignores an `Agent(a, b)`
+  allowlist; only `claude --agent` honours it. The specialists therefore
+  carry no Agent tool, and `validate.py` errors if any agent a skill does not
+  fork holds it. Source: the Claude Code docs (`sub-agents.md`,
+  `skills.md`); not yet observed in a live run (Phase 6).
+- **`/hunt`** has `background: false` so the operator waits for the report
+  in the same turn, and `disable-model-invocation: true` so only the
+  operator starts the team.
+- **Program profile** is `intel/program.json` with
+  `conventions/program.schema.json`. `roi.py` already read it there;
+  `db.py next` looked at the engagement root and was fixed.
+- **Scenario runner.** Steps can `writes` files and `executes` the local
+  CLIs, so SC-001 builds a real `hunt.db`, a real plan, a real approval.
+  An agent step's executes must also be allowed by the gate; an operator
+  step's are not gate-checked (the operator's terminal never reaches the
+  hook). Commands take `permission_mode`. `pending: {change, today}` asserts
+  today's decision for a specified gate change; when the gate starts
+  returning `expected`, the scenario fails until the marker is removed.
+- **SC-001 pending markers** to remove as each change lands:
+  Phase 2d envelope (4: steps 8 auto and Manual, 9, 16), Phase 4
+  `GATED_SCRIPTS` (1: `flow.py run` in step 8), Phase 5 plan decision (1:
+  step 6).
+- **Validator** now checks this team: one playbook and one scenario minimum,
+  playbooks through `hunt-planner` and `triage-verifier`, scenarios through
+  lead, planner, verifier, drafter, and an operator step, only the
+  submission template, `plans/` in the engagement template, Entry and Exit
+  criteria sections, the skill's agent, and no link checks inside code. The
+  five baseline fake-data and link errors were real text issues (now in
+  backticks) and one validator bug (link syntax inside code).
+
+## Phase 5 gate entry (operator work)
+
+**Problem.** `python scripts/hunt/db.py plan approve P-001 --by operator` sent
+through Claude's Bash tool is Tier 0 to the gate today, so any agent could
+approve its own plan. Prompts forbid it; nothing enforces it.
+
+**Specification.** In `decide_command()`, next to the hard stops and before
+the local-script masking: for each segment whose program is a Python
+interpreter (`PYTHON_RE`) running a script whose path ends in
+`scripts/hunt/db.py` (backslashes read as slashes), if the arguments after
+the script contain `plan` followed later by `approve`, `deny`, or `revoke`,
+return `deny` with a reason that contains "operator", for example:
+`[secagents] Plan decisions are the operator's: run python scripts/hunt/db.py plan <verb> ... in your own terminal. An agent never approves, denies, or revokes a plan.`
+Log it like any denial. A deny is not changed by `require_human`, so it holds
+in every permission mode. `plan list`, `plan show`, `plan check`, and
+`plan register` stay Tier 0.
+
+**Test** (written, expected-failure): `TestHuntScripts.test_agent_cannot_decide_a_plan`
+in `tests/hooks/test_gate.py`. When the change lands, remove its
+`@unittest.expectedFailure` and the `pending` marker on the `plan approve`
+command in SC-001 step 6.
+
+**Check first:** if you ever approve with Claude Code's `!` shell prefix,
+find out whether PreToolUse hooks fire for it; if they do, this change blocks
+that path and approvals move to a separate terminal, which is the intent.
+
+## Follow-ups recorded in Phase 5 (not done)
+
+- **`roe.prohibited` at the gate.** The gate never reads it. A scanner under
+  a no-scanner policy is refused by `recon.py` and `plan.py` only; at the gate
+  it is an ordinary Tier 2 ask or deny. Needs a specification (which rule
+  text rules out which programs; reuse `scripts/hunt/common.py`
+  `rule_against`) and tests. `docs/architecture.md` section 7, item 11.
+- **Gate text.** `handle_subagent_start` in `hooks/secagents_gate.py` still
+  tells agents to "tell secops-lead". It should say `hunt-lead`.
+- **Burp budget charging.** Testers charge Burp sends with `db.py plan sent`
+  because the gate does not. When the envelope step charges Burp sends, drop
+  that instruction from `shared-rules.md` section 2 and the six Tier 2
+  prompts, or budgets count twice.
+- **Predecessor leftovers.** `finding.schema.json` `remediation.owner` lists
+  predecessor roles and `triage` is SOC-shaped; `templates/engagement/` still
+  has `iocs/`, `detections/`, `hunts/`, `samples/` (no longer required by the
+  validator). Prompts do not use them.
 
 ## Why the gate change is operator work
 
@@ -296,9 +379,12 @@ reference walkthrough.
 - Commit only when the operator asks; Conventional Commits; no AI attribution.
 - Gate edits: one behaviour, one test, one commit; an interrupted edit stays a
   described expected-failure test.
-- Agent prompts (Phase 5): under about 1,200 words, cite
+- Agent prompts: under about 1,200 words, cite
   `conventions/shared-rules.md`, name tools, entry and exit criteria,
   definition of done, uncertainty section. Registration list is in `CLAUDE.md`.
+- Phase 6 next: an end-to-end dry run on a fake engagement in auto mode,
+  showing `db.py status`, `approvals.log`, and `db.py calibration`. It should
+  also confirm in a live session that the forked `hunt-lead` can dispatch.
 - The operator runs infrastructure and release commands themselves; give exact
   commands one at a time and wait for output.
 

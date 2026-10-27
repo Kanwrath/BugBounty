@@ -103,6 +103,47 @@ All notable changes to this project are documented here. The format follows
   expected-failure tests for the pending gate entries.
 - `conventions/shared-rules.md` section 2, `hooks/README.md` "Hunt tools",
   and `docs/architecture.md` section 6 describe the tools.
+- Phase 5, the team:
+  - Twelve agent prompts in `.claude/agents/`, each with Mission, Entry
+    criteria, Tools, Exit criteria (definition of done), Handoff, Never, and
+    Uncertainty sections, citing `conventions/shared-rules.md`. Only
+    `hunt-lead` holds the Agent tool; its Bash is limited by prompt to
+    `db.py` and `plan.py`.
+  - `/hunt` skill (`.claude/skills/hunt/SKILL.md`): forks `hunt-lead`,
+    `background: false`, operator-invoked only.
+  - `playbooks/bug-bounty.md` and `conventions/handoffs.md` (27 edges).
+  - `conventions/program.schema.json` for `intel/program.json`, the
+    program-analyst's output that `roi.py` and `hunt-planner` read.
+  - `templates/engagement/plans/README.md`.
+  - Scenario SC-001 (`tests/scenarios/bug-bounty-web.yaml`, rewritten): plan
+    written and refused, approved at the CLI, in-plan and out-of-plan
+    decisions in Manual and auto modes, finding verified, drafted, and
+    retested under a second plan.
+  - `scripts/run_scenario.py` and `conventions/scenario.schema.json`: steps
+    may `writes` files and `executes` local CLIs (only `db.py`, `plan.py`,
+    `recon.py`, `jsmap.py`, `roi.py`, `oob.py`, `evidence.py`) so a scenario
+    builds real `hunt.db` state; commands take a `permission_mode`; a
+    `pending` marker asserts today's decision for a gate change not yet
+    applied and fails once the change lands. Tests in
+    `tests/scripts/test_run_scenario.py`.
+  - `tests/hooks/test_gate.py`: `test_agent_cannot_decide_a_plan`,
+    expected-failure, for the Phase 5 gate entry in `HANDOFF.md`.
+
+### Changed
+
+- `scripts/validate.py` checks this team instead of the predecessor's: at
+  least one playbook and one scenario (was six and three); playbooks route
+  through `hunt-planner` and `triage-verifier`, scenarios through
+  `hunt-lead`, `hunt-planner`, `triage-verifier`, `report-drafter`, and an
+  operator step; the only required report template is the submission
+  template; required engagement directories include `plans/`; agents need
+  Entry and Exit criteria sections; only an agent a skill forks may hold the
+  Agent tool; skills are checked; link syntax inside code is ignored. Tests
+  in `tests/scripts/test_validate.py`.
+- `scripts/hunt/db.py next` looks for `intel/program.json`, where `roi.py`
+  reads it, not `program.json` at the engagement root.
+- `conventions/shared-rules.md` sections 2, 7, and 8: the task board is
+  `hunt.db` through `db.py`; the plan bullet says the envelope is pending.
 
 ### Security
 
@@ -124,3 +165,11 @@ All notable changes to this project are documented here. The format follows
   `HANDOFF.md` "Phase 4 gate entries"). Both scripts therefore refuse to
   send: each runs the gate's `classify()` on its own command line and stops
   unless the gate would see it as its program at its tier.
+- `python scripts/hunt/db.py plan approve` run through Claude's Bash tool is
+  allowed today as a Tier 0 local command, so an agent could approve its own
+  plan. Prompts forbid it; the mechanical fix (deny `plan approve|deny|revoke`
+  in every mode, since the operator's own terminal never reaches the hook)
+  is specified in `HANDOFF.md` and is operator work.
+- The gate does not read `roe.prohibited`: a scanner under a no-scanner
+  policy is refused by `recon.py` and `plan.py`, but at the gate it is an
+  ordinary Tier 2 ask (Manual) or deny (auto). Recorded in `HANDOFF.md`.
