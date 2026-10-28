@@ -1737,7 +1737,7 @@ def handle_subagent_start(payload: dict[str, Any], tiers: dict[str, Any]) -> dic
     scope, err = load_scope(tiers)
     if scope is None:
         ctx = (f"[secagents] No active engagement ({err}). You may do Tier 0 work on local files only. "
-               f"Refuse any work against a target system and tell secops-lead that an engagement must be created.")
+               f"Refuse any work against a target system and tell hunt-lead that an engagement must be created.")
     else:
         ctx = "[secagents]\n" + scope.summary()
     return {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": ctx}}

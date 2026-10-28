@@ -552,6 +552,14 @@ class TestWebFetchAndAgents(GateTestBase):
         payload = {"hook_event_name": "SubagentStart", "agent_type": "Explore", "agent_id": "a2"}
         self.assertEqual(run_gate("subagent-start", payload, self.env()), {})
 
+    def test_subagent_start_without_engagement_names_hunt_lead(self) -> None:
+        """With no active engagement, a team agent is told to report to the lead; the lead is hunt-lead."""
+        payload = {"hook_event_name": "SubagentStart", "agent_type": "authz-tester", "agent_id": "a4"}
+        ctx = run_gate("subagent-start", payload, self.env(""))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("No active engagement", ctx)
+        self.assertIn("tell hunt-lead", ctx)
+        self.assertNotIn("secops-lead", ctx)
+
 
 class TestQuoting(GateTestBase):
     engagement = "EX-PROD"

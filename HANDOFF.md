@@ -25,7 +25,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 179 run: OK, 19 expected failures (15 TestPlanEnvelope, 4 TestHuntScripts); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 180 run: OK, 19 expected failures (15 TestPlanEnvelope, 4 TestHuntScripts); TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 147 pass (135 after Phase 4, + 7 run_scenario, + 5 validate)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 6 pending gate changes at today's decision
@@ -102,8 +102,8 @@ that path and approvals move to a separate terminal, which is the intent.
   it is an ordinary Tier 2 ask or deny. Needs a specification (which rule
   text rules out which programs; reuse `scripts/hunt/common.py`
   `rule_against`) and tests. `docs/architecture.md` section 7, item 11.
-- **Gate text.** `handle_subagent_start` in `hooks/secagents_gate.py` still
-  tells agents to "tell secops-lead". It should say `hunt-lead`.
+- **Gate text.** Done: `handle_subagent_start` now tells agents to report
+  to `hunt-lead` (`test_subagent_start_without_engagement_names_hunt_lead`).
 - **Burp budget charging.** Testers charge Burp sends with `db.py plan sent`
   because the gate does not. When the envelope step charges Burp sends, drop
   that instruction from `shared-rules.md` section 2 and the six Tier 2
