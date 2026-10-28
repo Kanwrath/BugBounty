@@ -17,10 +17,10 @@ mandates with entry and exit criteria, request flow replay with history. It
 keeps the gate, schemas, evidence registry, and replay script proven in
 Kanwrath_SecAgents.
 
-**Status:** Phases 0 to 2, 4, and 5 are built. The gate changes (plan
-envelope, Phase 3 fixes, the Phase 4 and 5 gate entries) are specified in
-[`HANDOFF.md`](HANDOFF.md) and applied by the operator; until they land,
-in-plan Tier 2 work is asked in Manual mode and denied in auto mode. See
+**Status:** Phases 0 to 2, 4, and 5 are built. The gate allows in-plan
+Tier 2 Bash commands in every permission mode; Burp sends, standing
+approvals, loop limits, and the Phase 3 fixes are specified in
+[`HANDOFF.md`](HANDOFF.md) and still pending. See
 [`docs/architecture.md`](docs/architecture.md) for the design and the phase
 plan, and [`CLAUDE.md`](CLAUDE.md) for the working rules.
 

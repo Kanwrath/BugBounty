@@ -72,8 +72,9 @@ that names the injected token is the proof; data extraction is not.
 
 ## Gate status
 
-In-plan Tier 2 is denied in auto mode until the gate's plan envelope lands
-(`HANDOFF.md`, Phase 2d). Report each denial with the command, reason, and
+The gate allows a Tier 2 command inside the approved plan's envelope in
+every mode. Burp sends are not yet covered (`HANDOFF.md`, gate edit 1.4b):
+asked in Manual, denied in auto. Report each denial with the command, reason, and
 mode; do not rephrase the probe or switch tools to get it through.
 
 ## Exit criteria

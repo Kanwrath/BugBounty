@@ -62,20 +62,19 @@ yourself, and tell the agent it is done.
 
 ## Plans and standing approvals
 
-**Status: specified, not implemented.** The gate does not read `hunt.db` or
-`autonomy.standing_approvals` yet. The step is specified in `HANDOFF.md`
-("Gate change") with fifteen tests in `tests/hooks/test_gate.py`
-`TestPlanEnvelope`, marked expected-failure until the operator applies the
-change by hand. Until then every Tier 2 command is asked or denied as in the
-decision logic above, plan or no plan.
+**Status: Bash commands implemented (gate edit 1.4a).** Burp sends (1.4b)
+and standing approvals (1.4c) are not covered yet: a Burp send is asked or
+denied as in the decision logic above, and `autonomy.standing_approvals` is
+not read. The specification is in `HANDOFF.md` ("Gate change") with tests
+in `tests/hooks/test_gate.py` `TestPlanEnvelope`.
 
 The unit of approval is a test plan (`engagements/<id>/plans/P-NNN.yaml`,
 `conventions/plan.schema.json`). The operator approves it at the CLI with
 `python scripts/hunt/db.py plan approve P-NNN --by <name>`, which records the
 file's SHA-256, the envelope, and the time in `hunt.db` and appends to
-`approvals.log`. Approval in chat is not approval. When implemented, the gate
-adds one step after the window and shell-variable checks and before the
-lab-autonomous check:
+`approvals.log`. Approval in chat is not approval. The gate adds one step
+after the window and shell-variable checks and before the lab-autonomous
+check:
 
 ```text
 tier 2/3, every earlier check passed:
@@ -90,7 +89,13 @@ program (`burp_send` for a Burp send), every `authz_replay --session`
 account, the rate, and the time box (required) fall inside the envelope.
 `--plan P-NNN` in a command pins it to that plan only. On cover the gate
 logs `"reason": "plan envelope", "plan": id`. It only reads `hunt.db`;
-there is no request budget to charge.
+there is no request budget to charge. It is stricter than that: only a
+Tier 2 command is covered (Tier 3 stays the operator's); the repository's
+gated scripts only under `--plan`; `authz_replay` and `flow` only when the
+gate read their request set, with every method in the set listed;
+abbreviated `--session` and `--anonymous` are checked too; and a command
+naming two plans is not covered. A plan that does not cover a pinned
+command adds `plan P-NNN does not cover this command: ...` to the prompt.
 
 A standing approval (`scope.yaml` `autonomy.standing_approvals`) is an
 operator-written class that needs no plan: read methods only, in-scope hosts,
@@ -170,8 +175,8 @@ to the file) is program `authz_replay`, Tier 2 in `tiers.json`.
   run (`authz_replay` in tools, hosts, methods, accounts, anonymous, rate,
   time box). `run` re-checks the approval and records the run as a
   `hunt.db` event before the first send, and records the plan id in
-  `results.json` and `summary.md`. The gate does not yet act on `--plan` (see "Plans and
-  standing approvals").
+  `results.json` and `summary.md`. Inside an approved envelope the gate
+  allows `run --plan` in every mode (see "Plans and standing approvals").
 
 The script repeats the scope, window, tier, and rate checks before it sends
 anything, reads session credentials from the `env:` variables named in

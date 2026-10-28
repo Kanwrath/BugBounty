@@ -68,6 +68,7 @@ import json
 import math
 import os
 import re
+import sqlite3
 import sys
 import urllib.parse
 from pathlib import Path
@@ -808,6 +809,7 @@ def _read_target_file(raw_path: str, kind: str, cwd: str | None, tiers: dict[str
     text = data.decode("utf-8", errors="replace").replace("\r\n", "\n")
     found: list[dict[str, str]] = []
     writes = 0
+    set_methods: list[str] = []
     if kind == "request_set":
         requests, errors = parse_request_set(text)
         if errors:
@@ -816,6 +818,7 @@ def _read_target_file(raw_path: str, kind: str, cwd: str | None, tiers: dict[str
             found += extract_targets(r["url"]) or [{"kind": "host", "value": r["host"], "host": r["host"]}]
         entries = len(requests)
         writes = sum(1 for r in requests if r["method"] not in SAFE_METHODS)
+        set_methods = sorted({r["method"] for r in requests})
     elif kind == "request":
         lines = text.split("\n")
         parts = lines[0].split() if lines else []
@@ -851,6 +854,7 @@ def _read_target_file(raw_path: str, kind: str, cwd: str | None, tiers: dict[str
     note = {"path": raw_path, "kind": kind, "entries": entries, "sha256": hashlib.sha256(data).hexdigest()}
     if kind == "request_set":
         note["writes"] = writes
+        note["methods"] = set_methods
     return found, note, None
 
 
@@ -1328,6 +1332,189 @@ def log_decision(scope: Scope | None, record: dict[str, Any]) -> None:
 # Decisions
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Plan envelope (HANDOFF.md, "Gate change" and "Gate edit 1.4: order")
+# ---------------------------------------------------------------------------
+
+PLAN_PIN_RE = re.compile(r"--plan[= ](P-\d{3,})\b")
+PLAN_WRITE_METHODS = {"POST", "PUT", "PATCH"}
+DELETE_RE = re.compile(r"-X\s*DELETE|--request[= ]DELETE|^DELETE\b", re.M)
+# Repository scripts whose --session and --anonymous are checked against envelope accounts.
+SESSION_PROGRAMS = {"authz_replay", "flow"}
+
+
+def _approved_plans(scope: Scope, pin: str | None) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Approved plans whose file still hashes to the approved SHA-256: (plans, refused plan id -> why).
+
+    Read-only: the gate never writes hunt.db. Any error means no plan, so the
+    command falls through to the ask or deny it would get without one.
+    """
+    db_path = scope.path / "hunt.db"
+    if not db_path.is_file():
+        return [], ({pin: "the engagement has no hunt.db"} if pin else {})
+    try:
+        con = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
+        try:
+            con.row_factory = sqlite3.Row
+            rows = con.execute("SELECT id, path, sha256, status, envelope, approved_at FROM plans"
+                               + (" WHERE id = ?" if pin else " WHERE status = 'approved'") + " ORDER BY id",
+                               (pin,) if pin else ()).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        return [], ({pin: f"hunt.db could not be read ({exc})"} if pin else {})
+    if pin and not rows:
+        return [], {pin: "it is not in hunt.db"}
+    root = scope.path.resolve()
+    plans: list[dict[str, Any]] = []
+    refused: dict[str, str] = {}
+    for row in rows:
+        if row["status"] != "approved":
+            refused[row["id"]] = f"it is {row['status']}, not approved"
+            continue
+        p = Path(row["path"])
+        p = (p if p.is_absolute() else root / p).resolve()
+        try:
+            same = root in p.parents and p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == row["sha256"]
+        except OSError:
+            same = False
+        if not same:
+            refused[row["id"]] = "its file is missing, outside the engagement, or changed since approval"
+            continue
+        try:
+            envelope = json.loads(row["envelope"] or "{}")
+        except ValueError:
+            envelope = None
+        if not isinstance(envelope, dict):
+            refused[row["id"]] = "its envelope is not readable"
+            continue
+        plans.append({"id": row["id"], "envelope": envelope, "approved_at": row["approved_at"]})
+    return plans, refused
+
+
+def _envelope_host(entries: list[Any], target: dict[str, str]) -> bool:
+    """The target's host is an envelope host, or the host of an envelope URL prefix the target URL starts with."""
+    host = str(target.get("host") or target.get("value") or "").lower()
+    value = str(target.get("value") or "").lower()
+    for entry in entries:
+        e = str(entry).lower()
+        if e.startswith(("http://", "https://")):
+            if (urllib.parse.urlsplit(e).hostname or "") == host and (target.get("kind") != "url" or value.startswith(e)):
+                return True
+        elif e == host:
+            return True
+    return False
+
+
+def _option_value(args: list[str], i: int, name: str) -> str | None:
+    """The value of option `name` at args[i], accepting argparse's abbreviations (--sess for --session), else None."""
+    opt, eq, val = args[i].partition("=")
+    if len(opt) < 4 or not name.startswith(opt):
+        return None
+    if eq:
+        return val
+    return args[i + 1].strip("'\"") if i + 1 < len(args) else ""
+
+
+def _plan_problems(plan: dict[str, Any], command: str, tiers: dict[str, Any], cls: dict[str, Any],
+                   targets: list[dict[str, str]], classified: dict[str, str],
+                   target_files: list[dict[str, Any]], file_writes: int) -> list[str]:
+    """Why the plan does not cover the command; empty when it does."""
+    env = plan["envelope"]
+    problems: list[str] = []
+    # Hosts: every target is in scope and inside the envelope.
+    hosts = env.get("hosts") or []
+    for t in targets:
+        if classified.get(t["value"]) != "in" or not _envelope_host(hosts, t):
+            problems.append(f"{t['value']} is not an envelope host")
+    # Methods: DELETE never; a request set's methods are listed; a write needs a write method.
+    methods = {str(m).upper() for m in env.get("methods") or []}
+    if DELETE_RE.search(command):
+        problems.append("DELETE is never covered")
+    for m in sorted({m for n in target_files for m in n.get("methods") or []} - methods):
+        problems.append(f"{m} is not in envelope methods")
+    if (cls.get("scope_sensitive_only") or file_writes) and not methods & PLAN_WRITE_METHODS:
+        problems.append("the command writes and the envelope lists no write method")
+    # Tools: every program above Tier 0.
+    tier0 = {strip_ext(p) for p in tiers.get("tier0_programs", [])}
+    tools = {str(t) for t in env.get("tools") or []}
+    for p in cls["programs"]:
+        if p not in tier0 and p not in tools:
+            problems.append(f"{p} is not in envelope tools")
+    if cls.get("unknown_programs"):
+        problems.append(f"unclassified program(s) {', '.join(cls['unknown_programs'])}")
+    # Accounts: authz_replay and flow sessions.
+    accounts = {str(a) for a in env.get("accounts") or []}
+    for seg in split_segments(command):
+        prog, args = _program_and_args(seg)
+        if prog not in SESSION_PROGRAMS:
+            continue
+        args = [a.strip("'\"") for a in args]
+        for i in range(len(args)):
+            session = _option_value(args, i, "--session")
+            if session is not None:
+                cred = session.partition("=")[2]
+                if not cred or cred not in accounts:
+                    problems.append(f"--session {session!r}: the credential is not in envelope accounts")
+            elif _option_value(args, i, "--anonymous") is not None and not env.get("anonymous"):
+                problems.append("--anonymous needs envelope anonymous: true")
+    # Rate: the envelope's rate, for every rate-capable program.
+    rate_progs = {strip_ext(p) for p in tiers.get("rate_limit_flags", {})}
+    if set(cls["programs"]) & rate_progs:
+        cap = env.get("max_rate_per_second")
+        if isinstance(cap, bool) or not isinstance(cap, (int, float)) or cap <= 0:
+            problems.append("the envelope has no max_rate_per_second")
+        else:
+            violations, _ = check_rate_limits(command, tiers, float(cap))
+            problems += [f"{v} (envelope rate {_fmt(cap)}/s)" for v in violations]
+    # Time box: required, and still open.
+    box = env.get("time_box_minutes")
+    if isinstance(box, bool) or not isinstance(box, int) or box <= 0:
+        problems.append("the plan has no time_box_minutes")
+    else:
+        try:
+            start = dt.datetime.fromisoformat(str(plan["approved_at"]))
+        except (TypeError, ValueError):
+            problems.append("its approval time is not readable")
+        else:
+            start = start if start.tzinfo else start.replace(tzinfo=dt.timezone.utc)
+            if dt.datetime.now(dt.timezone.utc) >= start + dt.timedelta(minutes=box):
+                problems.append(f"its time box closed ({box} min after approval)")
+    return problems
+
+
+def plan_envelope(command: str, tiers: dict[str, Any], scope: Scope, cls: dict[str, Any],
+                  targets: list[dict[str, str]], classified: dict[str, str], inside: list[str],
+                  target_files: list[dict[str, Any]], file_writes: int) -> tuple[str | None, str]:
+    """(plan id, "") when an approved plan covers this Tier 2 command, else (None, why).
+
+    why is empty unless the command pins a plan with --plan P-NNN, which
+    restricts the match to that plan; a pinned plan that does not cover the
+    command never falls back to another.
+    """
+    pins = sorted(set(PLAN_PIN_RE.findall(command)))
+    if len(pins) > 1:
+        return None, f"the command names more than one plan ({', '.join(pins)}); none covers it"
+    pin = pins[0] if pins else None
+    programs = set(cls["programs"])
+    if programs & set(GATED_SCRIPTS) and not pin:
+        return None, ""  # the repository's gated scripts are covered only under --plan, and check it themselves
+    if not inside:
+        return None, f"plan {pin} does not cover this command: no in-scope target" if pin else ""
+    if programs & SESSION_PROGRAMS and not any(n.get("kind") == "request_set" for n in target_files):
+        return None, f"plan {pin} does not cover this command: no request set was read" if pin else ""
+    plans, refused = _approved_plans(scope, pin)
+    for plan in plans:
+        problems = _plan_problems(plan, command, tiers, cls, targets, classified, target_files, file_writes)
+        if not problems:
+            return plan["id"], ""
+        if pin:
+            return None, f"plan {pin} does not cover this command: " + "; ".join(problems[:6])
+    if pin:
+        return None, f"plan {pin} does not cover this command: {refused.get(pin, 'it is not approved')}"
+    return None, ""
+
+
 def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return (hook response, log record or {})."""
     scope, scope_err = load_scope(tiers)
@@ -1553,6 +1740,18 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
                   f"verify every target. Targets found: {target_text}. Approve only if the variables cannot "
                   f"expand to an out-of-scope asset. Engagement {scope.id} ({scope.environment}).")
         return pre_response("ask", reason), {**base_log, "decision": "ask", "reason": "variables in command"}
+
+    # An approved plan's envelope allows a Tier 2 command in every permission
+    # mode; everything above has already denied or asked. Burp sends come in
+    # gate edit 1.4b.
+    if tier == 2 and not other_addresses and not str(payload.get("tool_name", "Bash")).startswith("mcp__"):
+        plan_id, plan_why = plan_envelope(command, tiers, scope, cls, targets, classified, inside, target_files, file_writes)
+        if plan_id:
+            reason = f"[secagents] Inside approved plan {plan_id}'s envelope ({scope.id}). Logged to approvals.log."
+            return pre_response("allow", reason), {**base_log, "decision": "allow", "reason": "plan envelope",
+                                                   "plan": plan_id, "in_scope": inside}
+        if plan_why:
+            reasons = f"{reasons}; {plan_why}"
 
     autonomous = scope.environment == "lab" and tier in scope.autonomous
     if autonomous:

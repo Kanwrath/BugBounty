@@ -143,7 +143,7 @@ All notable changes to this project are documented here. The format follows
 - `scripts/hunt/db.py next` looks for `intel/program.json`, where `roi.py`
   reads it, not `program.json` at the engagement root.
 - `conventions/shared-rules.md` sections 2, 7, and 8: the task board is
-  `hunt.db` through `db.py`; the plan bullet says the envelope is pending.
+  `hunt.db` through `db.py`; the plan bullet describes the envelope.
 
 ### Removed
 
@@ -155,14 +155,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
-- The gate's plan-envelope step and standing approvals (Phase 2d,
-  `docs/architecture.md` section 4.2) are specified in `HANDOFF.md` and **not
-  implemented**. `hooks/secagents_gate.py` does not read `hunt.db` or
-  `autonomy.standing_approvals`; every Tier 2 command is still asked in
-  Manual and plan modes and denied in other modes, plan or no plan. An
-  approved plan therefore grants nothing at the gate yet. The operator
-  applies the change by hand; until then `TestPlanEnvelope` stays
-  expected-failure.
+- The gate's plan-envelope step (Phase 2d, `docs/architecture.md` section
+  4.2, gate edit 1.4a): a Tier 2 Bash command inside an approved plan's
+  envelope is allowed and logged (`"reason": "plan envelope"`) in every
+  permission mode. The gate reads `hunt.db` read-only, re-hashes the plan
+  file, and checks hosts, methods (`DELETE` never), tools, accounts, rate,
+  and the required time box; `--plan P-NNN` pins the match. Stricter than
+  the specification: Tier 3 is never covered, the gated scripts only under
+  `--plan`, `authz_replay` and `flow` only when their request set was read,
+  abbreviated `--session` and `--anonymous` are checked, and a command
+  naming two plans is not covered (`TestPlanEnvelope` case 16). Burp sends
+  (1.4b) and standing approvals (1.4c) are not covered yet.
 - Plans have no request budget: `max_requests`, `requests_sent`, and
   `db.py plan sent` are gone, so the gate's envelope step will only read
   `hunt.db` and an agent has no counter to refund. A plan is bounded by its

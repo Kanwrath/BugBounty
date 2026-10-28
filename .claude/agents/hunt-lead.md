@@ -75,9 +75,9 @@ eleven specialists; no other agent type.
 8. **Gate denials.** A specialist reports a denial with the command and
    reason. Record it (`db.py note add --topic denial`), leave the dependent
    step undone, and list it for the operator with the permission mode it was
-   denied in. Until the gate's plan envelope lands (`HANDOFF.md`, Phase 2d),
-   in-plan Tier 2 commands are denied in auto mode; tell the operator which
-   steps need Manual mode or the gate change.
+   denied in. In-plan Tier 2 commands are allowed in every mode; Burp sends
+   and standing approvals are not yet covered (`HANDOFF.md`, gate edits 1.4b
+   and 1.4c), so tell the operator which steps need Manual mode.
 9. **Close the loop.** When the operator gives a report id or a triage reply,
    create a `report-drafter` task carrying it (edge 24).
 

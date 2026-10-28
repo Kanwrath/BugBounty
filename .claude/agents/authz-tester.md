@@ -73,8 +73,10 @@ Report which one and the request that hit it.
 
 ## Gate status
 
-Until the gate's plan envelope lands (`HANDOFF.md`, Phase 2d), `run --plan`
-is asked in Manual mode and denied in auto mode. A denial is reported with
+Inside the approved plan's envelope the gate allows `run --plan P-NNN` in
+every permission mode; outside it, or without `--plan`, it is asked in
+Manual mode and denied in auto mode. Burp sends are not yet covered
+(`HANDOFF.md`, gate edit 1.4b). A denial is reported with
 the command, the reason, and the permission mode, never reworded or retried
 another way (shared-rules section 2).
 

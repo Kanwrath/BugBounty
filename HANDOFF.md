@@ -14,7 +14,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 | 2a | `conventions/plan.schema.json`, `plans/P-001.example.yaml` | **Done** |
 | 2b | `scripts/hunt/plan.py` (new, validate, dry-run, card, diff, check), `tests/scripts/test_hunt_plan.py` | **Done**, 13 tests pass |
 | 2c | `autonomy.standing_approvals` in `conventions/scope.schema.json` and the template comment | **Done** (schema only; gate does not read it yet) |
-| 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | Tests **done**: `TestPlanEnvelope`, 14 cases (case 06 went with the budget), expected-failure. Gate code **not done**; see "Gate edit 1.4: order" and "Gate change" below |
+| 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | Bash commands **done** (gate edit 1.4a): `TestPlanEnvelope` cases 01-05, 07-11, 13, 15, 16 pass; 12 (Burp) and 14 (standing approvals) expected-failure. See "Gate edit 1.4: order" |
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
@@ -25,10 +25,10 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 179 run: OK, 14 expected failures (all TestPlanEnvelope); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 180 run: OK, 2 expected failures (TestPlanEnvelope 12 and 14); TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 147 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
-python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 4 pending gate changes at today's decision
+python scripts/run_scenario.py --all            # 1/1; SC-001 has no pending gate changes left
 ```
 
 ## Phase 5: what was built, and the choices behind it
@@ -57,8 +57,9 @@ python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 4 pending 
   hook). Commands take `permission_mode`. `pending: {change, today}` asserts
   today's decision for a specified gate change; when the gate starts
   returning `expected`, the scenario fails until the marker is removed.
-- **SC-001 pending markers** to remove as each change lands:
-  Phase 2d envelope (4: steps 8 auto and Manual, 9, 16). The Phase 5
+- **SC-001 pending markers**: none left. The four Phase 2d envelope
+  markers (steps 8 auto and Manual, 9, 16) went with gate edit 1.4a; those
+  commands now assert the allow. The Phase 5
   plan-decision marker in step 6 is removed; that step now asserts the deny
   in Manual and auto mode. The Phase 4 `GATED_SCRIPTS` marker on `flow.py
   run` in step 8 is removed; that command now asserts the ask as program
@@ -132,7 +133,7 @@ front. One commit each:
 | Step | Change | State |
 |---|---|---|
 | 0 | Remove the request budget (`max_requests`, `requests_sent`, `db.py plan sent`, the scripts' charging) and make `time_box_minutes` required | **Done** |
-| 1.4a | Envelope for Bash commands: `TestPlanEnvelope` 01-05, 07-11, 13, 15 and the four SC-001 markers | Not started |
+| 1.4a | Envelope for Bash commands: `TestPlanEnvelope` 01-05, 07-11, 13, 15, a new case 16, and the four SC-001 markers | **Done** |
 | 1.4b | Burp sends (`burp_send`): test 12 | Not started |
 | 1.4c | Standing approvals: test 14 | Not started |
 | 1.4d | Deny agent writes (`Write`, `Edit`, shell redirects, `sqlite3`) to `approvals.log` and `hunt.db`, so 1.4e can trust the log | Spec and tests to write first |
@@ -145,6 +146,22 @@ still approved and records the run as an event; nothing is counted. An
 existing `hunt.db` keeps an unused `requests_sent` column (no destructive
 migration). Scanners with wordlists are not sized by 1.4e; they stay bounded
 by tools, rate, and time box.
+
+**1.4a as built** (`plan_envelope()` and its helpers, just above
+`decide_command()`; the call sits before the lab-autonomous check). It is
+stricter than the specification below, each point failing closed: only a
+Tier 2 command is covered; the repository's gated scripts only with
+`--plan`; `authz_replay` and `flow` only when the gate read their request
+set, and every method in the set must be in the envelope (the set notes
+now carry `methods`); argparse abbreviations of `--session` and
+`--anonymous` are checked; every target, not only the in-scope ones, must
+be an envelope host; a command naming two plans is not covered; a plan
+file must resolve inside the engagement directory. Case 16 tests these.
+Still relying on the scripts' own `--plan` check: an abbreviated
+`--requests` hides the set from the gate, which then denies for want of a
+literal target unless the command names one elsewhere. Not covered by the
+gate: a plan registered without `plan.py validate` (the operator sees the
+card's problems before approving) and `roe.prohibited` (gate change 11).
 
 ## Why the gate change is operator work
 
@@ -298,8 +315,8 @@ any `python .../probe.py run` or `flow.py run` is gated, which errs safe.
 `test_probe_run_is_program_probe` and `test_flow_run_is_program_flow` pass,
 and `test_gate_interlock_refuses_without_gated_scripts` in
 `tests/scripts/test_hunt_probe.py` and `test_hunt_flow.py` now skips itself
-(it checks `GATED_SCRIPTS`). Program `flow` is still a Tier 2 ask in Manual
-and a deny in auto mode until the plan envelope (Phase 2d) lands.
+(it checks `GATED_SCRIPTS`). Program `flow` is a Tier 2 ask in Manual and a
+deny in auto mode unless an approved plan's envelope covers it (1.4a).
 
 **2. `_is_local_repo_script` (about line 974), applied.** Before, only
 `scripts/<name>.py` for names in `LOCAL_REPO_SCRIPTS` counted, so quoted text

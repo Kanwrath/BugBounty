@@ -67,8 +67,9 @@ proves it.
 
 ## Gate status
 
-`flow.py run` is Tier 2 program `flow` at the gate; in-plan Tier 2 is denied
-in auto mode until the plan envelope lands (`HANDOFF.md`, Phase 2d). Report a
+`flow.py run --plan P-NNN` is Tier 2 program `flow`, allowed in every mode
+inside the approved plan's envelope; Burp sends are not yet covered
+(`HANDOFF.md`, gate edit 1.4b). Report a
 denial or a `flow.py` refusal; do not replay the sequence another way.
 
 ## Exit criteria

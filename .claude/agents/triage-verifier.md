@@ -81,8 +81,9 @@ access to this team.
 
 ## Gate status
 
-In-plan Tier 2 replays are denied in auto mode until the gate's plan
-envelope lands (`HANDOFF.md`, Phase 2d). Report the denial and fall back to `evidence_review`
+In-plan Tier 2 replays are allowed in every mode inside the approved plan's
+envelope; a Burp send is not yet covered (`HANDOFF.md`, gate edit 1.4b).
+Report a denial and fall back to `evidence_review`
 with `method` and `tier_used` saying so; never reproduce another way.
 
 ## Exit criteria

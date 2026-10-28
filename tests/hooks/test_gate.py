@@ -1364,7 +1364,8 @@ ENVELOPE = {"hosts": ["api.bounty.test"], "methods": ["GET", "HEAD"], "accounts"
 
 
 class TestPlanEnvelope(GateTestBase):
-    """Phase 2d, specified in HANDOFF.md ("Gate change"); expected to fail until the operator applies it.
+    """Phase 2d, specified in HANDOFF.md ("Gate change"). Cases 12 (Burp, gate edit 1.4b) and 14 (standing
+    approvals, 1.4c) stay expected-failure until those land.
 
     Where: decide_command() in hooks/secagents_gate.py, after the Tier 2/3 checks for undeclared targets,
     missing literal target, test window, and shell variables have passed, and before the lab-autonomous
@@ -1483,37 +1484,31 @@ class TestPlanEnvelope(GateTestBase):
                 "tool_input": {"content": content, "targetHostname": host, "targetPort": 443, "usesHttps": True}}
 
     # the cases (06, budget exhausted, was removed with the budget) ----------------
-    @unittest.expectedFailure
     def test_01_in_envelope_replay_allowed_in_auto(self) -> None:
         """authz_replay run --plan P-001 inside the envelope: allow in auto, log carries the plan."""
         self.assert_covered(self.replay())
 
-    @unittest.expectedFailure
     def test_02_no_approved_plan_denied(self) -> None:
         """Control allowed; after the plan is revoked the same command without --plan is denied in auto (today's behaviour)."""
         self.assert_covered(self.replay())
         self.db("plan", "revoke", "P-001", "--by", "operator-x")
         self.assert_not_covered(self.replay(plan=None))
 
-    @unittest.expectedFailure
     def test_03_host_outside_envelope(self) -> None:
         """An in-scope host the envelope does not list: deny in auto, ask in default mode."""
         self.assert_covered(self.replay())
         self.assert_not_covered(self.replay("other.http"))
 
-    @unittest.expectedFailure
     def test_04_write_under_read_only_envelope(self) -> None:
         """A set with a PATCH under a GET/HEAD envelope is not covered."""
         self.assert_covered(self.replay())
         self.assert_not_covered(self.replay("patch.http", extra=" --allow-writes"))
 
-    @unittest.expectedFailure
     def test_05_rate_over_envelope(self) -> None:
         """--rate 5 is under the scope cap (10) but over the envelope rate (2): not covered."""
         self.assert_covered(self.replay())
         self.assert_not_covered(self.replay(rate=5))
 
-    @unittest.expectedFailure
     def test_07_plan_file_edited_after_approval(self) -> None:
         """Editing the approved plan file breaks its SHA-256: not covered."""
         self.assert_covered(self.replay())
@@ -1521,26 +1516,22 @@ class TestPlanEnvelope(GateTestBase):
         path.write_text(path.read_text(encoding="utf-8") + "# edited after approval\n", encoding="utf-8")
         self.assert_not_covered(self.replay())
 
-    @unittest.expectedFailure
     def test_08_registered_not_approved(self) -> None:
         """Re-registering returns the plan to pending; a registered but unapproved plan covers nothing."""
         self.assert_covered(self.replay())
         self.db("plan", "register", str(self.eng / "plans" / "P-001.yaml"))
         self.assert_not_covered(self.replay())
 
-    @unittest.expectedFailure
     def test_09_program_not_in_envelope_tools(self) -> None:
         """nuclei under an authz_replay/burp_send envelope is not covered, even at an in-envelope host and rate."""
         self.assert_covered(self.replay())
         self.assert_not_covered(f'nuclei -u https://api.bounty.test/v1/ -rl 2 -H "User-Agent: {UA}"')
 
-    @unittest.expectedFailure
     def test_10_account_not_in_envelope(self) -> None:
         """--session C=account-c is not in envelope accounts: not covered."""
         self.assert_covered(self.replay())
         self.assert_not_covered(self.replay().replace("B=account-b", "C=account-c"))
 
-    @unittest.expectedFailure
     def test_11_pinned_plan_does_not_fall_back(self) -> None:
         """--plan P-002 that does not cover the command is not covered although P-001 would. The appended reason
         contains "plan P-002 does not cover" (wording chosen here; the prompt already echoes "--plan P-002")."""
@@ -1558,7 +1549,6 @@ class TestPlanEnvelope(GateTestBase):
         self.add_plan("P-002", methods=["GET", "PUT"], tools=["burp_send"])
         self.assert_covered("", plan="P-002", **self.burp("PUT"))
 
-    @unittest.expectedFailure
     def test_13_out_of_scope_host_in_approved_plan_still_denied(self) -> None:
         """An approved plan that lists an out_of_scope host (written in by hand) changes nothing for that host:
         deny in every mode, out_of_scope in the reason. The hard-stop ordering is unchanged."""
@@ -1574,7 +1564,6 @@ class TestPlanEnvelope(GateTestBase):
                             standing="own-session reads")
         self.assert_not_covered(f'curl -s -X POST https://www.bounty.test/v1/profile -A "{UA}"')
 
-    @unittest.expectedFailure
     def test_15_time_box_closed(self) -> None:
         """time_box_minutes 5 with approved_at six minutes in the past: not covered."""
         self.add_plan("P-002", time_box_minutes=5)
@@ -1585,6 +1574,16 @@ class TestPlanEnvelope(GateTestBase):
         con.commit()
         con.close()
         self.assert_not_covered(self.replay(plan="P-002"))
+
+    def test_16_gate_is_stricter_than_the_spec(self) -> None:
+        """Beyond the fifteen cases (gate edit 1.4a): a gated script is covered only under --plan; argparse
+        abbreviations of --session and --anonymous are still checked; a command naming two plans is not covered."""
+        self.add_plan("P-002", anonymous=False)
+        self.assert_covered(self.replay())
+        self.assert_not_covered(self.replay(plan=None))
+        self.assert_not_covered(self.replay().replace("--session B=account-b", "--sess C=account-c"))
+        self.assert_not_covered(self.replay(plan="P-002", extra=" --anon"), contains="anonymous")
+        self.assert_not_covered(self.replay(extra=" --plan P-002"), contains="more than one plan")
 
 
 class TestPermissionModes(GateTestBase):

@@ -49,11 +49,10 @@ host run one at a time, because the rate cap is per command.
 ## Approval points
 
 - Step 7 is the only way Tier 2 starts. Chat agreement is not approval.
-- Until the gate's plan envelope lands (`HANDOFF.md`, Phase 2d), an in-plan
-  Tier 2 command, `flow.py run` included, is asked in Manual mode and denied
-  in auto mode. Testers report
-  each denial; the operator runs the session in Manual mode for that step or
-  waits for the gate change.
+- An in-plan Tier 2 command inside its approved envelope is allowed in every
+  mode. Burp sends are not covered until gate edit 1.4b (`HANDOFF.md`): each
+  is asked in Manual mode and denied in auto mode, so testers report each
+  denial and the operator runs that step in Manual mode.
 - Writes are to the operator's own accounts only, and only when
   `autonomy.write_request_tier` is 2 and the plan's `methods` include them.
 

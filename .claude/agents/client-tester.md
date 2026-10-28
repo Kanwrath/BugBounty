@@ -68,8 +68,8 @@ the chain that turns it into impact a triager accepts.
 ## Gate status
 
 Stored-marker writes are write requests: asked or denied by the gate unless
-the plan covers them and the envelope step has landed (`HANDOFF.md`, Phase
-2d). Report each denial; never retry it another way.
+the plan's envelope lists the write method. Burp sends are not yet covered
+(`HANDOFF.md`, gate edit 1.4b). Report each denial; never retry it another way.
 
 ## Exit criteria
 

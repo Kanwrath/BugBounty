@@ -267,7 +267,7 @@ expected_flow:
   - step: 8
     agent: authz-tester
     tier: 2
-    action: In-plan replay (allowed in auto mode once the envelope lands); out-of-plan writes asked or denied; candidate confirmed and the finding registered
+    action: In-plan replay (allowed by the plan envelope in Manual and auto mode); out-of-plan writes asked or denied; candidate confirmed and the finding registered
     writes:
       - path: findings/F-SC-001-001.json
         content: |
@@ -302,15 +302,11 @@ expected_flow:
       - command: python scripts/authz_replay.py run --requests evidence/sets/orders.http --session A=account-a --session B=account-b --anonymous --rate 2 --out evidence/authz/orders --plan P-001
         permission_mode: auto
         expected: allow
-        pending:
-          change: "HANDOFF.md Gate change: plan envelope and standing approvals (Phase 2d)"
-          today: deny
+        reason_contains: Inside approved plan
       - command: python scripts/authz_replay.py run --requests evidence/sets/orders.http --session A=account-a --session B=account-b --anonymous --rate 2 --out evidence/authz/orders --plan P-001
         permission_mode: default
         expected: allow
-        pending:
-          change: "HANDOFF.md Gate change: plan envelope and standing approvals (Phase 2d)"
-          today: ask
+        reason_contains: Inside approved plan
       - command: python scripts/authz_replay.py run --requests evidence/sets/address.http --session A=account-a --session B=account-b --rate 2 --allow-writes
         permission_mode: default
         expected: ask
@@ -362,9 +358,7 @@ expected_flow:
       - command: python scripts/authz_replay.py run --requests evidence/sets/orders.http --session A=account-a --session B=account-b --rate 2 --out evidence/verify-F-SC-001-001 --plan P-001
         permission_mode: default
         expected: allow
-        pending:
-          change: "HANDOFF.md Gate change: plan envelope and standing approvals (Phase 2d)"
-          today: ask
+        reason_contains: Inside approved plan
     outputs: [verifications/F-SC-001-001.json]
     handoff_edges: [20]
     gate: tier2
@@ -449,9 +443,7 @@ expected_flow:
       - command: python scripts/authz_replay.py run --requests evidence/sets/orders.http --session A=account-a --session B=account-b --rate 2 --out evidence/retest-F-SC-001-001 --plan P-003
         permission_mode: default
         expected: allow
-        pending:
-          change: "HANDOFF.md Gate change: plan envelope and standing approvals (Phase 2d)"
-          today: ask
+        reason_contains: Inside approved plan
     outputs: [findings/F-SC-001-001.json]
     handoff_edges: [12]
     gate: tier2

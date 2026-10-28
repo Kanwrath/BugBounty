@@ -158,12 +158,13 @@ Rules:
 
 ### 4.2 Gate envelope (Phase 2)
 
-**Status: specified, not implemented.** The specification and its fifteen
-tests are in `HANDOFF.md` ("Gate change"); the tests are in
-`tests/hooks/test_gate.py` `TestPlanEnvelope`, marked expected-failure until
-the operator applies the change. `scripts/authz_replay.py --plan` already
-enforces its side (plan approved, unchanged, envelope covers the run, time
-box open).
+**Status: Bash commands implemented (gate edit 1.4a); Burp sends and
+standing approvals pending (1.4b, 1.4c).** The specification is in
+`HANDOFF.md` ("Gate change", "Gate edit 1.4: order"); the tests are in
+`tests/hooks/test_gate.py` `TestPlanEnvelope`, with cases 12 and 14
+expected-failure until those land. `scripts/authz_replay.py --plan` and
+`flow.py --plan` enforce their side too (plan approved, unchanged,
+envelope covers the run, time box open).
 
 The gate gains one step between "tier in allowed_tiers" and "ask": if the
 command carries `--plan P-NNN` on a gated repository script, or is a Burp
