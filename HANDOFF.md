@@ -19,16 +19,16 @@ in the working tree, uncommitted, awaiting the operator's review.
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
 | 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, committed; 58 new script tests and 7 gate tests (3 expected-failure). Two gate entries are operator work: see "Phase 4 gate entries" |
-| 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, `conventions/program.schema.json`, scenario SC-001, `validate.py` and `run_scenario.py` adjustments | **Done**, uncommitted. One gate entry is operator work: see "Phase 5 gate entry" |
+| 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, `conventions/program.schema.json`, scenario SC-001, `validate.py` and `run_scenario.py` adjustments | **Done**, committed, and its gate entry applied: see "Phase 5 gate entry" |
 | 6 | End-to-end dry run | Not started |
 
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 180 run: OK, 19 expected failures (15 TestPlanEnvelope, 4 TestHuntScripts); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 180 run: OK, 18 expected failures (15 TestPlanEnvelope, 3 TestHuntScripts); TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 147 pass (135 after Phase 4, + 7 run_scenario, + 5 validate)
 python scripts/validate.py --strict             # OK
-python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 6 pending gate changes at today's decision
+python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 5 pending gate changes at today's decision
 ```
 
 ## Phase 5: what was built, and the choices behind it
@@ -58,9 +58,10 @@ python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 6 pending 
   today's decision for a specified gate change; when the gate starts
   returning `expected`, the scenario fails until the marker is removed.
 - **SC-001 pending markers** to remove as each change lands:
-  Phase 2d envelope (4: steps 8 auto and Manual, 9, 16), Phase 4
-  `GATED_SCRIPTS` (1: `flow.py run` in step 8), Phase 5 plan decision (1:
-  step 6).
+  Phase 2d envelope (4: steps 8 auto and Manual, 9, 16) and Phase 4
+  `GATED_SCRIPTS` (1: `flow.py run` in step 8). The Phase 5 plan-decision
+  marker in step 6 is removed; that step now asserts the deny in Manual and
+  auto mode.
 - **Validator** now checks this team: one playbook and one scenario minimum,
   playbooks through `hunt-planner` and `triage-verifier`, scenarios through
   lead, planner, verifier, drafter, and an operator step, only the
@@ -69,31 +70,41 @@ python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 6 pending 
   five baseline fake-data and link errors were real text issues (now in
   backticks) and one validator bug (link syntax inside code).
 
-## Phase 5 gate entry (operator work)
+## Phase 5 gate entry (applied)
 
 **Problem.** `python scripts/hunt/db.py plan approve P-001 --by operator` sent
-through Claude's Bash tool is Tier 0 to the gate today, so any agent could
-approve its own plan. Prompts forbid it; nothing enforces it.
+through Claude's Bash tool was Tier 0 to the gate, so any agent could approve
+its own plan.
 
-**Specification.** In `decide_command()`, next to the hard stops and before
-the local-script masking: for each segment whose program is a Python
-interpreter (`PYTHON_RE`) running a script whose path ends in
-`scripts/hunt/db.py` (backslashes read as slashes), if the arguments after
-the script contain `plan` followed later by `approve`, `deny`, or `revoke`,
-return `deny` with a reason that contains "operator", for example:
-`[secagents] Plan decisions are the operator's: run python scripts/hunt/db.py plan <verb> ... in your own terminal. An agent never approves, denies, or revokes a plan.`
-Log it like any denial. A deny is not changed by `require_human`, so it holds
-in every permission mode. `plan list`, `plan show`, `plan check`, and
-`plan register` stay Tier 0.
+**Applied** (2026-10-28, at the operator's instruction) in
+`hooks/secagents_gate.py`: the constant `PLAN_DECISION_VERBS`, the helper
+`_plan_decision()`, and a check in `decide_command()` directly after the hard
+stops and before the Tier 0 return. For each segment (`split_segments` on the
+whole command, so heredoc lines and `$( )` are seen), the program comes from
+`_program_and_args` (so `timeout`, `env`, and `sudo` prefixes are stripped);
+if it is a Python interpreter and an argument's basename is `db.py`, and the
+arguments after it contain `plan` followed later by `approve`, `deny`, or
+`revoke`, the command is denied with a reason naming the operator and logged
+with `"reason": "agent plan <verb>"`. `db.py`'s options are not parsed,
+because argparse accepts abbreviated long options (`--act` for `--actor`);
+matching by basename also covers `cd scripts/hunt && python db.py ...`. A deny
+is not changed by `require_human`, so it holds in every permission mode.
+`plan list`, `show`, `check`, and `register` stay Tier 0.
 
-**Test** (written, expected-failure): `TestHuntScripts.test_agent_cannot_decide_a_plan`
-in `tests/hooks/test_gate.py`. When the change lands, remove its
-`@unittest.expectedFailure` and the `pending` marker on the `plan approve`
-command in SC-001 step 6.
+**Test:** `TestHuntScripts.test_agent_cannot_decide_a_plan` (16 cases,
+including the abbreviation, prefix, backslash, `cd`, and chained forms), and
+SC-001 step 6 in Manual and auto mode.
 
-**Check first:** if you ever approve with Claude Code's `!` shell prefix,
-find out whether PreToolUse hooks fire for it; if they do, this change blocks
-that path and approvals move to a separate terminal, which is the intent.
+**Not closed by this entry** (follow-ups): writing `hunt.db` directly
+(`sqlite3 hunt.db "UPDATE plans SET status='approved' ..."`), a renamed copy of
+`db.py`, and `python -c` code that imports it. The gate does not inspect
+interpreter code (`docs/architecture.md` section 11), so these rely on the
+prompts and on the approval row and hash checks. A gate rule that denies
+`sqlite3` writes to `hunt.db` would close the first.
+
+**Check:** if you ever approve with Claude Code's `!` shell prefix, find out
+whether PreToolUse hooks fire for it. If they do, this entry blocks that path
+and approvals move to a separate terminal, which is the intent.
 
 ## Follow-ups recorded in Phase 5 (not done)
 

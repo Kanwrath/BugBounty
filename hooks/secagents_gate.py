@@ -132,6 +132,11 @@ INTERPRETERS = {"python", "py", "python3", "node", "deno", "bun", "perl", "ruby"
 LOCAL_REPO_SCRIPTS = {"evidence", "validate", "run_scenario", "new_engagement", "scope_filter",
                       "precommit_block_engagements"}
 
+# Plan decisions are the operator's, made in their own terminal, which never
+# reaches this hook (HANDOFF.md, Phase 5 gate entry). A db.py plan approve,
+# deny, or revoke seen here came from Claude and is denied in every mode.
+PLAN_DECISION_VERBS = {"approve", "deny", "revoke"}
+
 SEGMENT_SPLIT = re.compile(r"(?:\|\||&&|;|\||\r?\n|\$\(|`|\{\s*|\}\s*)")
 ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PREFIX_WORDS = {"sudo", "doas", "time", "nohup", "env", "command", "exec", "nice", "ionice", "proxychains",
@@ -980,6 +985,25 @@ def _is_local_repo_script(segment: str) -> bool:
             and parts[-1][:-3] in LOCAL_REPO_SCRIPTS)
 
 
+def _plan_decision(segment: str) -> str | None:
+    """The verb if the segment runs python on a db.py with `plan approve|deny|revoke`, else None.
+
+    Matches db.py by basename and does not parse its options, since argparse
+    accepts abbreviated long options (--act for --actor). Errs toward denying.
+    """
+    prog, args = _program_and_args(segment)
+    if not PYTHON_RE.match(prog):
+        return None
+    args = [a.strip("'\"") for a in args]
+    for i, arg in enumerate(args):
+        if arg.replace("\\", "/").split("/")[-1] == "db.py":
+            rest = args[i + 1:]
+            if "plan" not in rest:
+                return None
+            return next((v for v in rest[rest.index("plan") + 1:] if v in PLAN_DECISION_VERBS), None)
+    return None
+
+
 def _inner_shell_command(prog: str, args: list[str]) -> str | None:
     """Return the command string wrapped by bash -c / powershell -Command, if any."""
     if prog in {"bash", "sh", "zsh", "dash", "ksh", "fish"}:
@@ -1351,6 +1375,12 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
         reason = (f"[secagents HARD STOP] {cls['hard_stop']}. This action is never permitted "
                   f"(conventions/shared-rules.md section 3). Command: {short}")
         return pre_response("deny", reason), {**base_log, "decision": "deny", "reason": cls["hard_stop"]}
+
+    verb = next((v for v in map(_plan_decision, split_segments(command)) if v), None)
+    if verb:
+        reason = (f"[secagents] Plan decisions are the operator's: run python scripts/hunt/db.py plan {verb} ... "
+                  f"in your own terminal. An agent never approves, denies, or revokes a plan. Command: {short}")
+        return pre_response("deny", reason), {**base_log, "decision": "deny", "reason": f"agent plan {verb}"}
 
     if tier == 0:
         return pre_response("allow"), {}

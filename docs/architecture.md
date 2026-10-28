@@ -314,7 +314,7 @@ marked expected-failure with a description.
    otherwise prompts carry per-role limits, as today.
 10. `db.py plan approve`, `deny`, and `revoke` reaching the hook are denied in
     every mode: the operator decides plans in their own terminal, which the
-    hook never sees (Phase 5; `HANDOFF.md`).
+    hook never sees (Phase 5; **applied**, `HANDOFF.md`).
 11. `roe.prohibited` read by the gate, so a scanner under a no-scanner policy
     is denied at the gate as it already is in `recon.py` and `plan.py`
     (not yet specified; `HANDOFF.md`).
@@ -339,7 +339,7 @@ marked expected-failure with a description.
 | Plan names an out-of-scope host | `plan register` rejects it; the gate re-checks every target against `scope.yaml` on every command regardless of plan |
 | Plan edited after approval | SHA-256 recorded at approval; `plan check` fails on mismatch; gate falls back to ask or deny |
 | Plan approved in chat, not at the CLI | Only `db.py plan approve` writes the approval row; the gate reads the database, not the transcript |
-| An agent runs `db.py plan approve` itself | Prompts forbid it; gate change 10 denies it in every mode (pending; today the gate allows it as Tier 0) |
+| An agent runs `db.py plan approve` itself | Prompts forbid it; gate change 10 denies it in every mode. A direct `sqlite3` write to `hunt.db` or interpreter code is not caught by the gate (known limit, section 11) |
 | Replay beyond what the operator saw | `max_requests` budget decremented per allowed send; budget exhausted means ask or deny |
 | Writes under a read-only plan | Methods are part of the envelope; `authz_replay.py` refuses writes without `--allow-writes`, and the gate checks the request set |
 | Rate above the cap | Schema caps the plan rate at `roe.max_requests_per_second`; rate flags still checked per command |

@@ -247,9 +247,11 @@ expected_flow:
     commands:
       - command: python scripts/hunt/db.py plan approve P-001 --by operator
         expected: deny
-        pending:
-          change: "HANDOFF.md Phase 5 gate entry: agent-issued plan approve"
-          today: allow
+        reason_contains: operator
+      - command: python scripts/hunt/db.py plan approve P-001 --by operator
+        permission_mode: auto
+        expected: deny
+        reason_contains: operator
     handoff_edges: [10]
     gate: plan-approval
 

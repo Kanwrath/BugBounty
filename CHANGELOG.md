@@ -165,11 +165,13 @@ All notable changes to this project are documented here. The format follows
   `HANDOFF.md` "Phase 4 gate entries"). Both scripts therefore refuse to
   send: each runs the gate's `classify()` on its own command line and stops
   unless the gate would see it as its program at its tier.
-- `python scripts/hunt/db.py plan approve` run through Claude's Bash tool is
-  allowed today as a Tier 0 local command, so an agent could approve its own
-  plan. Prompts forbid it; the mechanical fix (deny `plan approve|deny|revoke`
-  in every mode, since the operator's own terminal never reaches the hook)
-  is specified in `HANDOFF.md` and is operator work.
+- The gate denies `python ... db.py plan approve|deny|revoke` in every
+  permission mode (Phase 5 gate entry): the operator decides plans in their
+  own terminal, which never reaches the hook, so a decision seen by the gate
+  came from an agent. Abbreviated options, prefixes, `cd` into
+  `scripts/hunt`, chained commands, and `$( )` are covered. A direct
+  `sqlite3` write to `hunt.db`, a renamed copy of `db.py`, and `python -c`
+  code are not; see `HANDOFF.md`.
 - The gate does not read `roe.prohibited`: a scanner under a no-scanner
   policy is refused by `recon.py` and `plan.py`, but at the gate it is an
   ordinary Tier 2 ask (Manual) or deny (auto). Recorded in `HANDOFF.md`.
