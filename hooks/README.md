@@ -62,10 +62,11 @@ yourself, and tell the agent it is done.
 
 ## Plans and standing approvals
 
-**Status: Bash commands implemented (gate edit 1.4a).** Burp sends (1.4b)
-and standing approvals (1.4c) are not covered yet: a Burp send is asked or
-denied as in the decision logic above, and `autonomy.standing_approvals` is
-not read. The specification is in `HANDOFF.md` ("Gate change") with tests
+**Status: Bash commands and Burp sends implemented (gate edits 1.4a,
+1.4b).** Standing approvals (1.4c) are not covered yet:
+`autonomy.standing_approvals` is not read. A Burp send is checked with its
+real method, since the curl rewrite the gate classifies shows every write
+as `POST`. The specification is in `HANDOFF.md` ("Gate change") with tests
 in `tests/hooks/test_gate.py` `TestPlanEnvelope`.
 
 The unit of approval is a test plan (`engagements/<id>/plans/P-NNN.yaml`,

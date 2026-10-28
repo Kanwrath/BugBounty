@@ -82,7 +82,7 @@ access to this team.
 ## Gate status
 
 In-plan Tier 2 replays are allowed in every mode inside the approved plan's
-envelope; a Burp send is not yet covered (`HANDOFF.md`, gate edit 1.4b).
+envelope, Burp sends included when it lists `burp_send` and the method.
 Report a denial and fall back to `evidence_review`
 with `method` and `tier_used` saying so; never reproduce another way.
 

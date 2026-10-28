@@ -164,8 +164,13 @@ All notable changes to this project are documented here. The format follows
   the specification: Tier 3 is never covered, the gated scripts only under
   `--plan`, `authz_replay` and `flow` only when their request set was read,
   abbreviated `--session` and `--anonymous` are checked, and a command
-  naming two plans is not covered (`TestPlanEnvelope` case 16). Burp sends
-  (1.4b) and standing approvals (1.4c) are not covered yet.
+  naming two plans is not covered (`TestPlanEnvelope` case 16).
+- Burp MCP sends inside an approved plan's envelope are allowed in every
+  permission mode (gate edit 1.4b) when the envelope lists `burp_send` and
+  the request's real method; `handle_mcp` passes the method, because the
+  curl rewrite shows every write as `POST`. A Burp `DELETE` is never
+  covered (`TestPlanEnvelope` cases 12 and 17). Standing approvals (1.4c)
+  are not covered yet.
 - Plans have no request budget: `max_requests`, `requests_sent`, and
   `db.py plan sent` are gone, so the gate's envelope step will only read
   `hunt.db` and an agent has no counter to refund. A plan is bounded by its

@@ -1364,8 +1364,8 @@ ENVELOPE = {"hosts": ["api.bounty.test"], "methods": ["GET", "HEAD"], "accounts"
 
 
 class TestPlanEnvelope(GateTestBase):
-    """Phase 2d, specified in HANDOFF.md ("Gate change"). Cases 12 (Burp, gate edit 1.4b) and 14 (standing
-    approvals, 1.4c) stay expected-failure until those land.
+    """Phase 2d, specified in HANDOFF.md ("Gate change"). Case 14 (standing approvals, gate edit 1.4c) stays
+    expected-failure until it lands.
 
     Where: decide_command() in hooks/secagents_gate.py, after the Tier 2/3 checks for undeclared targets,
     missing literal target, test window, and shell variables have passed, and before the lab-autonomous
@@ -1539,7 +1539,6 @@ class TestPlanEnvelope(GateTestBase):
         self.assert_covered(self.replay())
         self.assert_not_covered(self.replay(plan="P-002"), contains="plan P-002 does not cover")
 
-    @unittest.expectedFailure
     def test_12_burp_send(self) -> None:
         """Burp GET in the envelope is allowed in auto; a PUT under the GET-only P-001 is not covered; a PUT under an
         approved P-002 that lists PUT and burp_send is allowed in auto."""
@@ -1548,6 +1547,14 @@ class TestPlanEnvelope(GateTestBase):
         self.assert_not_covered("", **self.burp("PUT"))
         self.add_plan("P-002", methods=["GET", "PUT"], tools=["burp_send"])
         self.assert_covered("", plan="P-002", **self.burp("PUT"))
+
+    def test_17_burp_send_method_is_the_real_one(self) -> None:
+        """Gate edit 1.4b: the curl rewrite shows every Burp write as POST, so the envelope checks the request's real
+        method. Under P-002 (GET, PUT, burp_send) a PUT is covered, a PATCH or a DELETE is not."""
+        self.add_plan("P-002", methods=["GET", "PUT"], tools=["burp_send"])
+        self.assert_covered("", plan="P-002", **self.burp("PUT"))
+        self.assert_not_covered("", **self.burp("PATCH"))
+        self.assert_not_covered("", **self.burp("DELETE"))
 
     def test_13_out_of_scope_host_in_approved_plan_still_denied(self) -> None:
         """An approved plan that lists an out_of_scope host (written in by hand) changes nothing for that host:

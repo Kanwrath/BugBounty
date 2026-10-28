@@ -1418,8 +1418,8 @@ def _option_value(args: list[str], i: int, name: str) -> str | None:
 
 def _plan_problems(plan: dict[str, Any], command: str, tiers: dict[str, Any], cls: dict[str, Any],
                    targets: list[dict[str, str]], classified: dict[str, str],
-                   target_files: list[dict[str, Any]], file_writes: int) -> list[str]:
-    """Why the plan does not cover the command; empty when it does."""
+                   target_files: list[dict[str, Any]], file_writes: int, burp_method: str | None = None) -> list[str]:
+    """Why the plan does not cover the command; empty when it does. burp_method is set for a Burp send."""
     env = plan["envelope"]
     problems: list[str] = []
     # Hosts: every target is in scope and inside the envelope.
@@ -1435,12 +1435,21 @@ def _plan_problems(plan: dict[str, Any], command: str, tiers: dict[str, Any], cl
         problems.append(f"{m} is not in envelope methods")
     if (cls.get("scope_sensitive_only") or file_writes) and not methods & PLAN_WRITE_METHODS:
         problems.append("the command writes and the envelope lists no write method")
-    # Tools: every program above Tier 0.
+    # Tools: every program above Tier 0; a Burp send needs burp_send, and its
+    # real method (the curl rewrite shows any write as POST) must be listed.
     tier0 = {strip_ext(p) for p in tiers.get("tier0_programs", [])}
     tools = {str(t) for t in env.get("tools") or []}
-    for p in cls["programs"]:
-        if p not in tier0 and p not in tools:
-            problems.append(f"{p} is not in envelope tools")
+    if burp_method:
+        if "burp_send" not in tools:
+            problems.append("burp_send is not in envelope tools")
+        if burp_method == "DELETE":
+            problems.append("DELETE is never covered")
+        elif burp_method not in methods:
+            problems.append(f"{burp_method} is not in envelope methods")
+    else:
+        for p in cls["programs"]:
+            if p not in tier0 and p not in tools:
+                problems.append(f"{p} is not in envelope tools")
     if cls.get("unknown_programs"):
         problems.append(f"unclassified program(s) {', '.join(cls['unknown_programs'])}")
     # Accounts: authz_replay and flow sessions.
@@ -1485,8 +1494,9 @@ def _plan_problems(plan: dict[str, Any], command: str, tiers: dict[str, Any], cl
 
 def plan_envelope(command: str, tiers: dict[str, Any], scope: Scope, cls: dict[str, Any],
                   targets: list[dict[str, str]], classified: dict[str, str], inside: list[str],
-                  target_files: list[dict[str, Any]], file_writes: int) -> tuple[str | None, str]:
-    """(plan id, "") when an approved plan covers this Tier 2 command, else (None, why).
+                  target_files: list[dict[str, Any]], file_writes: int,
+                  burp_method: str | None = None) -> tuple[str | None, str]:
+    """(plan id, "") when an approved plan covers this Tier 2 command or Burp send, else (None, why).
 
     why is empty unless the command pins a plan with --plan P-NNN, which
     restricts the match to that plan; a pinned plan that does not cover the
@@ -1505,7 +1515,7 @@ def plan_envelope(command: str, tiers: dict[str, Any], scope: Scope, cls: dict[s
         return None, f"plan {pin} does not cover this command: no request set was read" if pin else ""
     plans, refused = _approved_plans(scope, pin)
     for plan in plans:
-        problems = _plan_problems(plan, command, tiers, cls, targets, classified, target_files, file_writes)
+        problems = _plan_problems(plan, command, tiers, cls, targets, classified, target_files, file_writes, burp_method)
         if not problems:
             return plan["id"], ""
         if pin:
@@ -1741,11 +1751,14 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
                   f"expand to an out-of-scope asset. Engagement {scope.id} ({scope.environment}).")
         return pre_response("ask", reason), {**base_log, "decision": "ask", "reason": "variables in command"}
 
-    # An approved plan's envelope allows a Tier 2 command in every permission
-    # mode; everything above has already denied or asked. Burp sends come in
-    # gate edit 1.4b.
-    if tier == 2 and not other_addresses and not str(payload.get("tool_name", "Bash")).startswith("mcp__"):
-        plan_id, plan_why = plan_envelope(command, tiers, scope, cls, targets, classified, inside, target_files, file_writes)
+    # An approved plan's envelope allows a Tier 2 command or Burp send in every
+    # permission mode; everything above has already denied or asked. A Burp
+    # send arrives from handle_mcp as a curl rewrite carrying its real method.
+    burp_method = payload.get("burp_method")
+    is_mcp = str(payload.get("tool_name", "Bash")).startswith("mcp__")
+    if tier == 2 and not other_addresses and (burp_method or not is_mcp):
+        plan_id, plan_why = plan_envelope(command, tiers, scope, cls, targets, classified, inside, target_files,
+                                          file_writes, str(burp_method).upper() if burp_method else None)
         if plan_id:
             reason = f"[secagents] Inside approved plan {plan_id}'s envelope ({scope.id}). Logged to approvals.log."
             return pre_response("allow", reason), {**base_log, "decision": "allow", "reason": "plan envelope",
@@ -1935,7 +1948,8 @@ def handle_mcp(payload: dict[str, Any], tiers: dict[str, Any]) -> dict[str, Any]
                     return pre_response("deny", f"[secagents HARD STOP] Burp {tool}: {req['host']} is in out_of_scope "
                                                 f"for engagement {scope.id}. Denied.")
             return pre_response("allow")
-        response, decision_record = decide_command(_burp_as_curl(req), tiers, {**payload, "tool_name": tool_name})
+        response, decision_record = decide_command(_burp_as_curl(req), tiers,
+                                                   {**payload, "tool_name": tool_name, "burp_method": req["method"]})
         out = response.get("hookSpecificOutput", {})
         if out.get("permissionDecisionReason"):
             out["permissionDecisionReason"] = f"[Burp {tool}: {summary}] " + out["permissionDecisionReason"]

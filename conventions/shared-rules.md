@@ -135,8 +135,9 @@ mechanical form of the hunting objective: no plan, no Tier 2.
   plan's SHA-256; a plan edited after approval is unapproved.
 - A command inside an approved plan's envelope carries `--plan P-NNN`
   (required on the repository's gated scripts) or is a Burp MCP send; the
-  gate allows and logs it in every permission mode (Burp sends from gate
-  edit 1.4b, `HANDOFF.md`). Outside the envelope, or with no plan, it is
+  gate allows and logs it in every permission mode. A Burp send needs
+  `burp_send` in the envelope tools and its method in the envelope
+  methods. Outside the envelope, or with no plan, it is
   asked in Manual and plan modes and denied elsewhere. Never run
   `db.py plan approve`, `deny`, or `revoke`; those are the operator's.
 - A plan can only narrow what scope allows. It never adds a host, an

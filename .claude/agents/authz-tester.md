@@ -75,8 +75,8 @@ Report which one and the request that hit it.
 
 Inside the approved plan's envelope the gate allows `run --plan P-NNN` in
 every permission mode; outside it, or without `--plan`, it is asked in
-Manual mode and denied in auto mode. Burp sends are not yet covered
-(`HANDOFF.md`, gate edit 1.4b). A denial is reported with
+Manual mode and denied in auto mode. A Burp send is covered when the
+envelope lists `burp_send` and its method. A denial is reported with
 the command, the reason, and the permission mode, never reworded or retried
 another way (shared-rules section 2).
 

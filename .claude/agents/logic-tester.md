@@ -68,8 +68,8 @@ proves it.
 ## Gate status
 
 `flow.py run --plan P-NNN` is Tier 2 program `flow`, allowed in every mode
-inside the approved plan's envelope; Burp sends are not yet covered
-(`HANDOFF.md`, gate edit 1.4b). Report a
+inside the approved plan's envelope, as is a Burp send whose method the
+envelope lists with `burp_send`. Report a
 denial or a `flow.py` refusal; do not replay the sequence another way.
 
 ## Exit criteria
