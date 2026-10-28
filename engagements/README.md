@@ -21,10 +21,10 @@ active engagement (`engagements/.current`). Every agent reads
 
 ## Why nothing here is committed
 
-- Scope files name real clients, assets, and contacts.
-- `evidence/` holds raw command output, captures, and memory or disk artifacts.
-- `findings/` and `iocs/` contain real vulnerabilities and indicators.
-- `samples/` may hold live malware. Samples belong in the declared sandbox, not in git.
+- Scope files name real programs, assets, and test accounts.
+- `evidence/` holds raw requests and responses, request sets, and flows.
+- `findings/`, `verifications/`, and `reports/` describe real, often unfixed, vulnerabilities.
+- `hunt.db` and `plans/` record what was tested, against what, and when.
 - `approvals.log` records what the operator authorized and when.
 
 Three independent controls prevent accidental commits:

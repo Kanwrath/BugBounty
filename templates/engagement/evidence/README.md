@@ -8,8 +8,9 @@ python ../../scripts/evidence.py verify
 ```
 
 `manifest.jsonl` holds one record per file: path, sha256, size, added_at,
-agent, note. `custody.md` (incident-responder) tracks chain of custody for
-forensic artefacts. Memory and disk images do not belong here; store them
-on the engagement's evidence volume and record the location and hash.
+agent, note. Request sets live in `sets/`, recorded flows in `flows/`,
+saved bundles in `bundles/`, and replay runs in their own directories
+(`authz/`, `verify-<finding>/`, `retest-<finding>/`). Redact credentials
+and other users' data before a file is written here.
 
 This directory is gitignored everywhere except this template.

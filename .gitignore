@@ -30,7 +30,6 @@ id_ed25519*
 # Evidence, samples, captures, images (never commit; engagements/ covers the rest)
 **/samples/
 **/evidence/
-!templates/engagement/samples/
 !templates/engagement/evidence/
 *.exe
 *.dll

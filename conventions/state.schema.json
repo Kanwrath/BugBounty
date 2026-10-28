@@ -36,7 +36,7 @@
     },
     "operator_request": {
       "type": "string",
-      "description": "The operator's request, verbatim, as received by secops-lead."
+      "description": "The operator's request, verbatim, as received by hunt-lead."
     },
     "scope_confirmed_at": {
       "type": "string",
@@ -63,7 +63,7 @@
     },
     "conflicts": {
       "type": "array",
-      "description": "Disagreements between agents and how secops-lead resolved them.",
+      "description": "Disagreements between agents and how hunt-lead resolved them.",
       "items": {
         "type": "object",
         "additionalProperties": false,

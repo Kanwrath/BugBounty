@@ -1,7 +1,9 @@
 # verifications/
 
-Written only by the verifier. One file per finding or IR conclusion:
-`F-<engagement>-<NNN>.json` or `IR-<engagement>-<NNN>.json`, validated
-against `conventions/verification.schema.json`. Verdicts are CONFIRMED,
-PLAUSIBLE, or REFUTED. hunt-lead copies the verdict into the finding;
-the verifier never edits findings.
+Written only by triage-verifier. One file per finding,
+`F-<engagement>-<NNN>.json`, validated against
+`conventions/verification.schema.json`. Verdicts are CONFIRMED,
+PLAUSIBLE, or REFUTED, with each triager objection's result in `steps`.
+The verifier records the verdict in `hunt.db` with
+`db.py finding set F-... --verification-status ... --verifier-confidence ...`
+and never edits the finding file.

@@ -246,7 +246,6 @@ reply to `hunt-lead` is a summary, not the deliverable.
 | Test plan | `plans/P-<NNN>.yaml` | `conventions/plan.schema.json` |
 | Verification verdict | `verifications/<finding-id>.json` | `conventions/verification.schema.json` |
 | Scope | `scope.yaml` | `conventions/scope.schema.json` |
-| IOCs | `iocs/<set>.csv` (normalised CSV) or `iocs/<set>.json` (STIX 2.1 bundle) | `templates/engagement/iocs/README.md` |
 | Evidence | `evidence/<file>` + `evidence/manifest.jsonl` | `scripts/evidence.py` |
 | Timeline | `hunt.db` events (`db.py event add`); `timeline.md` is an export | one line per event, ISO 8601, written by the CLI |
 | Approvals | `approvals.log` | JSONL, written by hooks |

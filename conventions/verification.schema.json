@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Kanwrath/BugBounty/conventions/verification.schema.json",
   "title": "Verification verdict",
-  "description": "Written only by the verifier agent, one file per finding or IR conclusion under engagements/<id>/verifications/. The verifier never edits the finding itself; vuln-manager copies the verdict back.",
+  "description": "Written only by triage-verifier, one file per finding under engagements/<id>/verifications/ (IR- ids are legacy). The verifier never edits the finding file; it records the verdict in hunt.db with `db.py finding set --verification-status`.",
   "type": "object",
   "additionalProperties": false,
   "required": [

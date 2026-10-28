@@ -49,8 +49,7 @@ GATE = REPO_ROOT / "hooks" / "secagents_gate.py"
 # The only programs a scenario may execute: local CLIs that never send traffic.
 LOCAL_CLIS = {"scripts/hunt/db.py", "scripts/hunt/plan.py", "scripts/hunt/roi.py", "scripts/hunt/jsmap.py",
               "scripts/hunt/recon.py", "scripts/hunt/oob.py", "scripts/evidence.py"}
-ENGAGEMENT_DIRS = {"reports", "verifications", "findings", "evidence", "intel", "plans", "detections", "hunts",
-                   "iocs", "samples"}
+ENGAGEMENT_DIRS = {"reports", "verifications", "findings", "evidence", "intel", "plans"}
 
 
 def jsonable(obj):  # type: ignore[no-untyped-def]

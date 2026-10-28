@@ -60,7 +60,7 @@
             "properties": {
               "path": {
                 "type": "string",
-                "pattern": "^(evidence|samples|intel|iocs|plans)/[^/].*$"
+                "pattern": "^(evidence|intel|plans)/[^/].*$"
               },
               "content": {
                 "type": "string"
