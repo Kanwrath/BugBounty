@@ -284,10 +284,10 @@ Each tool: Python standard library plus `requirements-dev.txt`, `--help`, a
 **Status (Phase 4): built and tested.** A tool never runs a scanner as a
 subprocess, because the gate could not see it; `recon.py` and `oob.py` print
 the commands instead. `flow.py` and `probe.py` send traffic themselves, so
-they are classified in `hooks/tiers.json` and refuse to send until
-`hooks/secagents_gate.py` `GATED_SCRIPTS` names them (an operator change
-specified in `HANDOFF.md`; `tests/hooks/test_gate.py` `TestHuntScripts`
-holds the expected-failure tests). `scripts/hunt/common.py` holds the shared
+they are classified in `hooks/tiers.json` and `hooks/secagents_gate.py`
+`GATED_SCRIPTS` names them (applied; `tests/hooks/test_gate.py`
+`TestHuntScripts`). Each still refuses to send unless the gate classifies
+its own command line as its program. `scripts/hunt/common.py` holds the shared
 scope, database, and gate-interlock helpers.
 
 Burp MCP sends (`mcp__burp__send_http1_request`) are the preferred path for

@@ -40,9 +40,8 @@ under --plan the plan's envelope (flow in tools, hosts, methods, account,
 rate, budget, time box) with the budget charged before the first send. The
 flow stops at a missing capture, a 429, or a request that gets no response.
 
-run refuses to send until the gate classifies `python scripts/hunt/flow.py
-run` as program flow (hooks/secagents_gate.py GATED_SCRIPTS, an operator
-change). Evidence: evidence/flows/<flow>/recordings/<sha12>.http keeps every
+run refuses to send unless the gate classifies `python scripts/hunt/flow.py
+run` as program flow (hooks/secagents_gate.py GATED_SCRIPTS). Evidence: evidence/flows/<flow>/recordings/<sha12>.http keeps every
 version of the recording (content-addressed, never overwritten) and
 evidence/flows/<flow>/runs/vNNN-<time>/ each run, with credentials and
 captured values redacted from the saved exchanges (captured values are kept

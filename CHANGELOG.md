@@ -159,12 +159,13 @@ All notable changes to this project are documented here. The format follows
   `authz_replay run --plan`, and the script charges the same sends itself;
   remove one of the two increments in the same change, or budgets are
   counted twice (safe direction: plans run out early).
-- `python scripts/hunt/probe.py run` and `python scripts/hunt/flow.py run`
-  are Tier 0 python commands to the gate until `GATED_SCRIPTS` in
-  `hooks/secagents_gate.py` lists `probe` and `flow` (operator change,
-  `HANDOFF.md` "Phase 4 gate entries"). Both scripts therefore refuse to
-  send: each runs the gate's `classify()` on its own command line and stops
-  unless the gate would see it as its program at its tier.
+- The gate's `GATED_SCRIPTS` lists `probe` and `flow` (`HANDOFF.md`
+  "Phase 4 gate entries", edit 1): `python scripts/hunt/probe.py run` is
+  program `probe` (Tier 1, URL scope and `--max-rate` checked) and
+  `python scripts/hunt/flow.py run` is program `flow` (Tier 2, request set
+  read, `--rate` checked). Before, both were Tier 0 python commands and
+  the scripts refused to send; their interlock, which runs the gate's
+  `classify()` on their own command line, stays.
 - The gate denies `python ... db.py plan approve|deny|revoke` in every
   permission mode (Phase 5 gate entry): the operator decides plans in their
   own terminal, which never reaches the hook, so a decision seen by the gate

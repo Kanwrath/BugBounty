@@ -74,11 +74,10 @@ refilled by `hunt-planner` if the request count changes.
 
 ## Gate status
 
-`flow.py run` refuses to send until the operator adds `flow` to the gate's
-`GATED_SCRIPTS` (`HANDOFF.md`, "Phase 4 gate entries"); in-plan Tier 2 is
-denied in auto mode until the plan envelope lands (Phase 2d). Report either
-refusal to `hunt-lead` with the command and reason. Do not replay the flow
-by other means while `flow.py` refuses.
+`flow.py run` is Tier 2 program `flow` at the gate; in-plan Tier 2 is
+denied in auto mode until the plan envelope lands (`HANDOFF.md`, Phase 2d).
+Report a denial or a `flow.py` refusal to `hunt-lead` with the command and
+reason. Do not replay the flow by other means while it is refused.
 
 ## Exit criteria
 

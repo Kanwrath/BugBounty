@@ -68,10 +68,9 @@ proves it.
 
 ## Gate status
 
-`flow.py run` refuses to send until `flow` is in the gate's `GATED_SCRIPTS`
-(`HANDOFF.md`, "Phase 4 gate entries"); in-plan Tier 2 is denied in auto mode
-until the plan envelope lands (Phase 2d). Report either refusal; do not
-replay the sequence another way.
+`flow.py run` is Tier 2 program `flow` at the gate; in-plan Tier 2 is denied
+in auto mode until the plan envelope lands (`HANDOFF.md`, Phase 2d). Report a
+denial or a `flow.py` refusal; do not replay the sequence another way.
 
 ## Exit criteria
 

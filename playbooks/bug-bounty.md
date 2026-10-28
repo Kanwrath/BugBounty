@@ -50,8 +50,8 @@ host run one at a time, because the rate cap is per command.
 
 - Step 7 is the only way Tier 2 starts. Chat agreement is not approval.
 - Until the gate's plan envelope lands (`HANDOFF.md`, Phase 2d), an in-plan
-  Tier 2 command is asked in Manual mode and denied in auto mode; `flow.py run`
-  and `probe.py run` refuse to send until the gate lists them. Testers report
+  Tier 2 command, `flow.py run` included, is asked in Manual mode and denied
+  in auto mode. Testers report
   each denial; the operator runs the session in Manual mode for that step or
   waits for the gate change.
 - Writes are to the operator's own accounts only, and only when

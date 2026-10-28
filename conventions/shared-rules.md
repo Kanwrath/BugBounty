@@ -87,8 +87,8 @@ in view (see the known limits in `docs/architecture.md`).
   `scripts/hunt/probe.py` are the repository scripts that send target
   traffic. The gate classifies their `run` subcommands as tools (Tier 2,
   Tier 2, Tier 1) and reads the request sets; use them as they are, never a
-  copy or a modified version. `flow.py` and `probe.py` refuse to send until
-  the gate lists them (`hooks/README.md`, "Hunt tools").
+  copy or a modified version. `flow.py` and `probe.py` refuse to send if
+  the gate stops listing them (`hooks/README.md`, "Hunt tools").
 - `scripts/hunt/recon.py` and `scripts/hunt/oob.py` send nothing: they print
   the scanner or `interactsh-client` command for you to run as written, then
   read its output back. Run the printed command unchanged; a command

@@ -1276,9 +1276,8 @@ class TestHuntScripts(GateTestBase):
         r = self.bash("interactsh-client -server https://oob.example.test -json -o oob/interactions.jsonl -poll-interval 5")
         self.assertEqual(decision(r), "allow")
 
-    @unittest.expectedFailure
     def test_probe_run_is_program_probe(self) -> None:
-        """Expected failure until the GATED_SCRIPTS_SPEC operator change lands."""
+        """The GATED_SCRIPTS_SPEC change (HANDOFF.md, "Phase 4 gate entries")."""
         r = self.bash("python scripts/hunt/probe.py run --url https://api.bounty.test/ --max-rate 2")
         self.assertEqual(decision(r), "allow")  # Tier 1, in scope, autonomous
         self.assertTrue(any("probe" in rec.get("programs", []) for rec in self.logged("probe.py run")))
@@ -1288,9 +1287,8 @@ class TestHuntScripts(GateTestBase):
         r = self.bash("python scripts/hunt/probe.py run --url https://api.bounty.test/ --max-rate 50")
         self.assertEqual(decision(r), "deny")
 
-    @unittest.expectedFailure
     def test_flow_run_is_program_flow(self) -> None:
-        """Expected failure until the GATED_SCRIPTS_SPEC operator change lands."""
+        """The GATED_SCRIPTS_SPEC change (HANDOFF.md, "Phase 4 gate entries")."""
         cwd = self.write("cart.http", "### a\nGET https://api.bounty.test/v1/carts/[[cart]]\n")
         r = self.bash("python scripts/hunt/flow.py run --requests cart.http --session A=account-a --rate 2", cwd=cwd)
         self.assertEqual(decision(r), "ask")

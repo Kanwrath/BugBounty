@@ -18,17 +18,17 @@ in the working tree, uncommitted, awaiting the operator's review.
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
-| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, committed; 58 new script tests and 7 gate tests (3 expected-failure). Two gate entries are operator work: see "Phase 4 gate entries" |
+| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, committed; 58 new script tests and 7 gate tests (1 still expected-failure). Gate entry 1 (`GATED_SCRIPTS`) applied; entry 2 is operator work: see "Phase 4 gate entries" |
 | 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, `conventions/program.schema.json`, scenario SC-001, `validate.py` and `run_scenario.py` adjustments | **Done**, committed, and its gate entry applied: see "Phase 5 gate entry" |
 | 6 | End-to-end dry run | Not started |
 
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 180 run: OK, 18 expected failures (15 TestPlanEnvelope, 3 TestHuntScripts); TestShim skips where sh is not on PATH
-python -m unittest discover -s tests/scripts    # 147 pass (135 after Phase 4, + 7 run_scenario, + 5 validate)
+python -m unittest discover -s tests/hooks      # 180 run: OK, 16 expected failures (15 TestPlanEnvelope, 1 TestHuntScripts); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/scripts    # 147 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
-python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 5 pending gate changes at today's decision
+python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 4 pending gate changes at today's decision
 ```
 
 ## Phase 5: what was built, and the choices behind it
@@ -58,10 +58,11 @@ python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 5 pending 
   today's decision for a specified gate change; when the gate starts
   returning `expected`, the scenario fails until the marker is removed.
 - **SC-001 pending markers** to remove as each change lands:
-  Phase 2d envelope (4: steps 8 auto and Manual, 9, 16) and Phase 4
-  `GATED_SCRIPTS` (1: `flow.py run` in step 8). The Phase 5 plan-decision
-  marker in step 6 is removed; that step now asserts the deny in Manual and
-  auto mode.
+  Phase 2d envelope (4: steps 8 auto and Manual, 9, 16). The Phase 5
+  plan-decision marker in step 6 is removed; that step now asserts the deny
+  in Manual and auto mode. The Phase 4 `GATED_SCRIPTS` marker on `flow.py
+  run` in step 8 is removed; that command now asserts the ask as program
+  `flow`.
 - **Validator** now checks this team: one playbook and one scenario minimum,
   playbooks through `hunt-planner` and `triage-verifier`, scenarios through
   lead, planner, verifier, drafter, and an operator step, only the
@@ -254,12 +255,11 @@ script's charge goes, but leave its `reserve` budget re-check in place.
 
 Phase 4 needs two small edits to `hooks/secagents_gate.py`. Neither changes
 a decision rule; both change which program a `scripts/hunt` command is
-classified as. The tests are written and marked expected-failure in
-`tests/hooks/test_gate.py` `TestHuntScripts`; both edits were simulated
-in-process (module patched, file untouched) and every assertion in the three
-tests passed.
+classified as. The tests are in `tests/hooks/test_gate.py` `TestHuntScripts`.
+Edit 1 is applied and its two tests pass; edit 2 is still operator work and
+its test is marked expected-failure.
 
-**1. `GATED_SCRIPTS` (about line 147).** Today:
+**1. `GATED_SCRIPTS` (about line 152), applied.** Before:
 
 ```python
 GATED_SCRIPTS = {"authz_replay": {"check", "-h", "--help"}}
@@ -277,13 +277,15 @@ Effect: `python scripts/hunt/probe.py run ...` becomes program `probe`
 (Tier 1, `--max-rate` checked against the cap, URL scope-checked) and
 `python scripts/hunt/flow.py run ...` program `flow` (Tier 2, `--requests`
 read as a request set, writes take the write tier, `--rate` checked).
-`tiers.json` already classifies both. Until this lands, both scripts refuse
-to send (`common.require_gate_sees`). The match is by basename, so any
-`python .../probe.py run` or `flow.py run` is gated, which errs safe.
-Then remove `@unittest.expectedFailure` from `test_probe_run_is_program_probe`
-and `test_flow_run_is_program_flow`, and `test_gate_interlock_refuses_without_gated_scripts`
-in `tests/scripts/test_hunt_probe.py` and `test_hunt_flow.py` will skip
-themselves (they check `GATED_SCRIPTS`).
+`tiers.json` already classifies both. Before this edit both scripts refused
+to send (`common.require_gate_sees`); the interlock stays, so a gate that
+stops listing them stops them sending again. The match is by basename, so
+any `python .../probe.py run` or `flow.py run` is gated, which errs safe.
+`test_probe_run_is_program_probe` and `test_flow_run_is_program_flow` pass,
+and `test_gate_interlock_refuses_without_gated_scripts` in
+`tests/scripts/test_hunt_probe.py` and `test_hunt_flow.py` now skips itself
+(it checks `GATED_SCRIPTS`). Program `flow` is still a Tier 2 ask in Manual
+and a deny in auto mode until the plan envelope (Phase 2d) lands.
 
 **2. `_is_local_repo_script` (about line 964).** Today only
 `scripts/<name>.py` for names in `LOCAL_REPO_SCRIPTS` counts, so quoted text

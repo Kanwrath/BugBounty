@@ -206,15 +206,16 @@ that key; `TestHuntScripts` checks it).
 - `check`, `history`, and `--help` stay Tier 0 when they come first after the
   script name, as with `authz_replay`.
 
-**Pending operator change.** The gate maps `python scripts/hunt/probe.py run`
-to program `probe` (and `flow.py` to `flow`) only when `GATED_SCRIPTS` in
-`secagents_gate.py` lists them. Until then those commands are Tier 0 python
-commands, and both scripts refuse to send: before the first request they
-run the gate's `classify()` on their own command line and stop unless it
-returns their program at their tier. The edit, and a second one that makes
-quoted arguments to the Tier 0 `scripts/hunt` tools data (today
-`db.py note add --body "...curl -X POST..."` classifies as Tier 3), are in
-`HANDOFF.md` ("Phase 4 gate entries").
+**Interlock.** The gate maps `python scripts/hunt/probe.py run` to program
+`probe` (and `flow.py` to `flow`) because `GATED_SCRIPTS` in
+`secagents_gate.py` lists them. Both scripts also check this themselves:
+before the first request they run the gate's `classify()` on their own
+command line and stop unless it returns their program at their tier.
+
+**Pending operator change.** Quoted arguments to the Tier 0 `scripts/hunt`
+tools are not yet data (today `db.py note add --body "...curl -X POST..."`
+classifies as Tier 3); the edit is in `HANDOFF.md` ("Phase 4 gate
+entries", edit 2).
 
 Classifying `flow` as a Tier 2 program also catches any other binary named
 `flow` (the Flow JavaScript type checker, for one), which then needs a

@@ -85,9 +85,9 @@ class Engagement:
 class InProcess:
     """Call a tool's main() in this process with a clean environment, and optionally let the gate see it.
 
-    The traffic-sending tools refuse to send until hooks/secagents_gate.py
-    GATED_SCRIPTS lists them (an operator change). gated() adds them for the
-    duration of a test only, so the sending path can be tested before that.
+    The traffic-sending tools refuse to send unless hooks/secagents_gate.py
+    GATED_SCRIPTS lists them. gated() adds them for the duration of a test
+    only, so the sending path is tested whatever the gate lists.
     """
 
     PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy")

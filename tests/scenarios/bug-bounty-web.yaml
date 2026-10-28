@@ -321,9 +321,7 @@ expected_flow:
       - command: python scripts/hunt/flow.py run --requests evidence/flows/checkout.http --session A=account-a --rate 1
         permission_mode: default
         expected: ask
-        pending:
-          change: "HANDOFF.md Phase 4 gate entries: GATED_SCRIPTS names probe and flow"
-          today: allow
+        reason_contains: "flow: intrusive tool"
     outputs: [findings/F-SC-001-001.json, evidence/authz/orders/]
     handoff_edges: [12, 17]
     gate: tier2

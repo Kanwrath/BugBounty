@@ -24,9 +24,9 @@ roe.max_requests_per_second, at most MAX_REQUESTS requests in total,
 redirects are not followed, and roe.required_user_agent is in the User-Agent.
 
 check prints the exact schedule and sends nothing (Tier 0). run sends (Tier 1,
-program probe, rate flag --max-rate). run refuses to send until the gate
+program probe, rate flag --max-rate). run refuses to send unless the gate
 classifies `python scripts/hunt/probe.py run` as program probe
-(hooks/secagents_gate.py GATED_SCRIPTS, an operator change), so it is never
+(hooks/secagents_gate.py GATED_SCRIPTS), so it is never
 invisible to the gate. Results go to evidence/probe/<time>-<host>/ inside the
 engagement (status, timing, and rate headers; bodies are hashed, not saved)
 and a summary event and note (topic rate-probe) to hunt.db.

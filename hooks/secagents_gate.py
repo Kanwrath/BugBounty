@@ -149,7 +149,10 @@ STRIP_EXT = (".exe", ".py", ".sh", ".ps1", ".cmd", ".bat", ".pl", ".rb", ".js", 
 # `python scripts/authz_replay.py run ...` is program authz_replay in
 # tiers.json (tier, target files, rate flags). The subcommands listed here
 # only read local files and stay Tier 0; any other subcommand is gated.
-GATED_SCRIPTS = {"authz_replay": {"check", "-h", "--help"}}
+# Matched by basename, so scripts/hunt/probe.py and flow.py are covered.
+GATED_SCRIPTS = {"authz_replay": {"check", "-h", "--help"},
+                 "probe": {"check", "-h", "--help"},
+                 "flow": {"check", "history", "-h", "--help"}}
 PYTHON_RE = re.compile(r"^(?:python[0-9.]*|py)$")
 
 URL_RE = re.compile(r"\b([a-z][a-z0-9+.-]{1,15})://(\[[0-9a-fA-F:.]+\]|[^/\s'\"<>:@`\\]+)(?::(\d{1,5}))?([^\s'\"<>`]*)", re.I)
