@@ -1331,11 +1331,15 @@ class TestHuntScripts(GateTestBase):
                     self.assertEqual(decision(r), "deny")
                     self.assertIn("operator", reason(r))
 
-    @unittest.expectedFailure
     def test_quoted_text_given_to_hunt_scripts_is_data(self) -> None:
-        """Expected failure until the LOCAL_HUNT_SPEC operator change lands."""
+        """The LOCAL_HUNT_SPEC change (HANDOFF.md, "Phase 4 gate entries")."""
         r = self.bash('python scripts/hunt/db.py note add --topic replay --body "replayed with curl -X POST to the api"')
         self.assertEqual(decision(r), "allow")
+        # Controls: a sending tool's arguments stay visible, and a real command chained after a note is still seen.
+        r = self.bash('python scripts/hunt/probe.py run --url https://api.bounty.test/ --max-rate 2 --note "replayed with curl -X POST"')
+        self.assertNotEqual(decision(r), "allow")
+        r = self.bash('python scripts/hunt/db.py note add --body "x" && curl -X POST https://api.bounty.test/v1/me')
+        self.assertNotEqual(decision(r), "allow")
 
 
 HUNT_DB = REPO / "scripts" / "hunt" / "db.py"

@@ -131,6 +131,8 @@ INTERPRETERS = {"python", "py", "python3", "node", "deno", "bun", "perl", "ruby"
 # them do not trigger tier patterns. Scripts that send traffic are not listed.
 LOCAL_REPO_SCRIPTS = {"evidence", "validate", "run_scenario", "new_engagement", "scope_filter",
                       "precommit_block_engagements"}
+# Tier 0 tools under scripts/hunt/ (tiers.json hunt_scripts with tier 0).
+LOCAL_HUNT_SCRIPTS = {"db", "plan", "roi", "jsmap", "recon", "oob"}
 
 # Plan decisions are the operator's, made in their own terminal, which never
 # reaches this hook (HANDOFF.md, Phase 5 gate entry). A db.py plan approve,
@@ -984,6 +986,8 @@ def _is_local_repo_script(segment: str) -> bool:
     if i >= len(args):
         return False
     parts = args[i].replace("\\", "/").split("/")
+    if len(parts) >= 3 and parts[-3] == "scripts" and parts[-2] == "hunt" and parts[-1].endswith(".py"):
+        return parts[-1][:-3] in LOCAL_HUNT_SCRIPTS
     return (len(parts) >= 2 and parts[-2] == "scripts" and parts[-1].endswith(".py")
             and parts[-1][:-3] in LOCAL_REPO_SCRIPTS)
 

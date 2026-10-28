@@ -18,14 +18,14 @@ in the working tree, uncommitted, awaiting the operator's review.
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
-| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, committed; 58 new script tests and 7 gate tests (1 still expected-failure). Gate entry 1 (`GATED_SCRIPTS`) applied; entry 2 is operator work: see "Phase 4 gate entries" |
+| 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, committed; 58 new script tests and 7 gate tests. Both gate entries applied: see "Phase 4 gate entries" |
 | 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, `conventions/program.schema.json`, scenario SC-001, `validate.py` and `run_scenario.py` adjustments | **Done**, committed, and its gate entry applied: see "Phase 5 gate entry" |
 | 6 | End-to-end dry run | Not started |
 
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 180 run: OK, 16 expected failures (15 TestPlanEnvelope, 1 TestHuntScripts); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 180 run: OK, 15 expected failures (all TestPlanEnvelope); TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 147 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 4 pending gate changes at today's decision
@@ -251,13 +251,12 @@ send (`HuntDB.plan_sent(..., reserve=True)`), and the gate will charge
 the same cost on allow. Keeping only the gate's increment means the
 script's charge goes, but leave its `reserve` budget re-check in place.
 
-## Phase 4 gate entries (operator work)
+## Phase 4 gate entries (applied)
 
 Phase 4 needs two small edits to `hooks/secagents_gate.py`. Neither changes
 a decision rule; both change which program a `scripts/hunt` command is
 classified as. The tests are in `tests/hooks/test_gate.py` `TestHuntScripts`.
-Edit 1 is applied and its two tests pass; edit 2 is still operator work and
-its test is marked expected-failure.
+Both edits are applied and their three tests pass.
 
 **1. `GATED_SCRIPTS` (about line 152), applied.** Before:
 
@@ -287,17 +286,17 @@ and `test_gate_interlock_refuses_without_gated_scripts` in
 (it checks `GATED_SCRIPTS`). Program `flow` is still a Tier 2 ask in Manual
 and a deny in auto mode until the plan envelope (Phase 2d) lands.
 
-**2. `_is_local_repo_script` (about line 964).** Today only
-`scripts/<name>.py` for names in `LOCAL_REPO_SCRIPTS` counts, so quoted text
-given to `scripts/hunt/db.py` is pattern-matched: `db.py note add --body
-"replayed with curl -X POST ..."` is Tier 3. Add next to `LOCAL_REPO_SCRIPTS`:
+**2. `_is_local_repo_script` (about line 974), applied.** Before, only
+`scripts/<name>.py` for names in `LOCAL_REPO_SCRIPTS` counted, so quoted text
+given to `scripts/hunt/db.py` was pattern-matched: `db.py note add --body
+"replayed with curl -X POST ..."` was Tier 3. Added next to `LOCAL_REPO_SCRIPTS`:
 
 ```python
 # Tier 0 tools under scripts/hunt/ (tiers.json hunt_scripts with tier 0).
 LOCAL_HUNT_SCRIPTS = {"db", "plan", "roi", "jsmap", "recon", "oob"}
 ```
 
-and replace the function's final `return` with:
+and the function's final `return` became:
 
 ```python
     parts = args[i].replace("\\", "/").split("/")
@@ -307,10 +306,13 @@ and replace the function's final `return` with:
             and parts[-1][:-3] in LOCAL_REPO_SCRIPTS)
 ```
 
-Then remove `@unittest.expectedFailure` from
-`test_quoted_text_given_to_hunt_scripts_is_data`. Hard stops still see the
-whole command (they run before the masking), and `probe` and `flow` are not
-in the set, so their arguments stay visible.
+`test_quoted_text_given_to_hunt_scripts_is_data` passes, with two controls:
+a `probe.py run` argument naming `curl -X POST` still raises the tier, and a
+`curl -X POST` chained after a `db.py` note is still seen. Hard stops see the
+whole command (they run before the masking), `probe` and `flow` are not in
+the set, so their arguments stay visible, and the plan-decision deny reads
+the unmasked command. Only `scripts/hunt/<name>.py` paths are masked; `cd
+scripts/hunt && python db.py ...` is not, which errs safe.
 
 One test per edit, one commit each, as `CLAUDE.md` asks. `flow` gains
 `"history"` in its exempt set because `flow.py history` only reads local

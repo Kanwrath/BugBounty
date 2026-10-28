@@ -166,6 +166,12 @@ All notable changes to this project are documented here. The format follows
   read, `--rate` checked). Before, both were Tier 0 python commands and
   the scripts refused to send; their interlock, which runs the gate's
   `classify()` on their own command line, stays.
+- Quoted argument values given to the Tier 0 `scripts/hunt` tools (`db`,
+  `plan`, `roi`, `jsmap`, `recon`, `oob`) are data to the gate's tier
+  patterns (`HANDOFF.md` "Phase 4 gate entries", edit 2), as they already
+  were for `scripts/evidence.py`: a `db.py` note that mentions
+  `curl -X POST` is no longer Tier 3. Hard stops, the plan-decision deny,
+  and the sending tools still see their full arguments.
 - The gate denies `python ... db.py plan approve|deny|revoke` in every
   permission mode (Phase 5 gate entry): the operator decides plans in their
   own terminal, which never reaches the hook, so a decision seen by the gate
