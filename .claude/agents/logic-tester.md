@@ -31,8 +31,7 @@ proves it.
 - `python scripts/hunt/flow.py check|run|history --requests evidence/flows/<name>.http (--session A=account-a | --anonymous) --rate R --plan P-NNN`
   for multi-step sequences with captured values.
 - `mcp__burp__send_http1_request` / `send_http2_request` for one step
-  inside the envelope; save each response before the next send; charge it
-  with `db.py plan sent P-NNN --count 1`.
+  inside the envelope; save each response before the next send.
 - `python scripts/hunt/db.py --actor logic-tester ...` and
   `python scripts/evidence.py add ... --agent logic-tester`.
 

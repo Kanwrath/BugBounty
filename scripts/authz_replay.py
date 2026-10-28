@@ -64,9 +64,9 @@ Under a test plan (--plan P-NNN, both commands), the plan must be approved in
 the engagement's hunt.db with its file unchanged since approval, and the run
 must fit its envelope: authz_replay in tools, every host, method, and
 session's credential in the envelope (--anonymous needs anonymous: true), the
-rate at or under max_rate_per_second, the sends within the remaining
-max_requests budget, and the time box still open. `run` records the plan id
-in the summary and adds the requests it sent to the plan's requests_sent.
+rate at or under max_rate_per_second, and the time box (required) still
+open. `run` re-checks the approval before its first send, records the run
+as an event in hunt.db, and records the plan id in the summary.
 
 `check` reads local files only (Tier 0), with or without --plan. `run` is a
 Tier 2 command for the gate, or the write tier when the set has write requests.
@@ -133,7 +133,6 @@ class Plan:
     set_sha256: str
     writes: int
     test_plan: str | None = None
-    budget_left: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -212,11 +211,8 @@ def resolve_sessions(specs: list[str], anonymous: bool, template: str, scope: An
 
 
 def check_test_plan(plan_id: str, scope: Any, requests: list[dict[str, Any]], sessions: list[Session],
-                    rate: float, tool: str = "authz_replay") -> int | None:
-    """Refuse unless plan_id is approved, unchanged, and its envelope covers this run by `tool`.
-
-    Returns the plan's request budget left after this run (None when it has no max_requests).
-    """
+                    rate: float, tool: str = "authz_replay") -> None:
+    """Refuse unless plan_id is approved, unchanged, and its envelope covers this run by `tool`."""
     if not PLAN_ID_RE.match(plan_id):
         raise Refused(f"--plan {plan_id!r}: expected a plan id such as P-001")
     hunt_db = _load_hunt_module("db")
@@ -253,19 +249,16 @@ def check_test_plan(plan_id: str, scope: Any, requests: list[dict[str, Any]], se
     cap = env.get("max_rate_per_second")
     if isinstance(cap, (int, float)) and rate > cap:
         problems.append(f"--rate {rate:g} is over envelope max_rate_per_second {cap:g}")
-    sends = len(requests) * len(sessions)
-    left = result.get("requests_remaining")
-    if left is not None and sends > left:
-        problems.append(f"{sends} sends are over the budget left ({left} of max_requests {env.get('max_requests')})")
     box = env.get("time_box_minutes")
-    if box and approved_at:
+    if not box:
+        problems.append("the plan has no time_box_minutes")
+    elif approved_at:
         start = dt.datetime.fromisoformat(approved_at)
         ends = (start if start.tzinfo else start.replace(tzinfo=dt.timezone.utc)) + dt.timedelta(minutes=box)
         if dt.datetime.now(dt.timezone.utc) >= ends:
             problems.append(f"the time box closed at {ends.isoformat()} ({box} min after approval)")
     if problems:
         raise Refused(f"plan {plan_id} does not cover this run: " + "; ".join(problems) + ". Nothing was sent.")
-    return None if left is None else left - sends
 
 
 def build_plan(args: argparse.Namespace) -> Plan:
@@ -324,12 +317,13 @@ def build_plan(args: argparse.Namespace) -> Plan:
             problems.append(f"--marker {spec!r}: expected SESSION=TEXT with a session name and at least 3 characters")
     if problems:
         raise Refused("; ".join(problems))
-    budget_left = check_test_plan(args.plan, scope, requests, sessions, float(args.rate)) if args.plan else None
+    if args.plan:
+        check_test_plan(args.plan, scope, requests, sessions, float(args.rate))
 
     strip = set(CREDENTIAL_HEADERS) | {h.lower() for h in (args.strip_header or [])}
     strip |= {n.lower() for s in sessions for n, _ in s.headers}
     return Plan(scope, requests, sessions, strip, float(args.rate), scope.required_ua,
-                hashlib.sha256(data).hexdigest(), writes, args.plan, budget_left)
+                hashlib.sha256(data).hexdigest(), writes, args.plan)
 
 
 def describe(plan: Plan, src: str) -> list[str]:
@@ -347,22 +341,19 @@ def describe(plan: Plan, src: str) -> list[str]:
     if plan.user_agent_suffix:
         lines.append(f"User-Agent carries {plan.user_agent_suffix!r}")
     if plan.test_plan:
-        lines.append(f"plan {plan.test_plan}: approved, unchanged, envelope covers this run"
-                     + (f"; {plan.budget_left} request(s) of its budget left after it"
-                        if plan.budget_left is not None else ""))
+        lines.append(f"plan {plan.test_plan}: approved, unchanged, envelope covers this run")
     return lines
 
 
-def reserve_plan_budget(plan: Plan, out: Path) -> None:
-    """Charge this run's sends to the plan before the first send, in one transaction with the budget check."""
+def record_plan_run(plan: Plan, out: Path) -> None:
+    """Before the first send: refuse unless the plan is still approved, and record the run in hunt.db."""
     hunt_db = _load_hunt_module("db")
     sends = len(plan.requests) * len(plan.sessions)
     try:
         db = hunt_db.HuntDB(plan.scope.path)
         try:
-            db.plan_sent(plan.test_plan, sends, actor="cli", reserve=True,
-                         event=f"authz_replay run: {sends} request(s) charged to the plan",
-                         artifact=out.relative_to(plan.scope.path.resolve()).as_posix())
+            db.plan_run(plan.test_plan, f"authz_replay run: {sends} request(s) under the plan",
+                        artifact=out.relative_to(plan.scope.path.resolve()).as_posix())
         finally:
             db.conn.close()
     except (hunt_db.CliError, sqlite3.Error) as exc:
@@ -504,7 +495,7 @@ def run(plan: Plan, args: argparse.Namespace) -> int:
     src = Path(args.requests)
     out = output_dir(plan, args.out, src)
     if plan.test_plan:
-        reserve_plan_budget(plan, out)
+        record_plan_run(plan, out)
     out.mkdir(parents=True, exist_ok=True)
     markers = dict(spec.split("=", 1) for spec in (args.marker or []))
     opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
@@ -601,7 +592,7 @@ def main(argv: list[str]) -> int:
         p.add_argument("--out", help="evidence directory inside the engagement (default evidence/authz-replay/<time>-<set>)")
         p.add_argument("--engagement", help="engagement id (default: SEC_ENGAGEMENT or engagements/.current)")
         p.add_argument("--plan", metavar="P-NNN",
-                       help="approved test plan in hunt.db whose envelope must cover this run; run charges its budget")
+                       help="approved test plan in hunt.db whose envelope must cover this run")
     args = ap.parse_args(argv)
 
     try:

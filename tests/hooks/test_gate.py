@@ -1359,8 +1359,8 @@ PLAN_SCOPE = RATE_SCOPE.replace("id: EX-RATE", "id: EX-PLAN").replace(
     '  - {name: account-b, purpose: test account B, location: "env:PLAN_TEST_B"}\n')
 
 ENVELOPE = {"hosts": ["api.bounty.test"], "methods": ["GET", "HEAD"], "accounts": ["account-a", "account-b"],
-            "anonymous": True, "max_rate_per_second": 2, "max_requests": 40, "payload_classes": ["authz_replay"],
-            "tools": ["authz_replay", "burp_send"], "oob": False}
+            "anonymous": True, "max_rate_per_second": 2, "payload_classes": ["authz_replay"],
+            "tools": ["authz_replay", "burp_send"], "oob": False, "time_box_minutes": 120}
 
 
 class TestPlanEnvelope(GateTestBase):
@@ -1373,7 +1373,7 @@ class TestPlanEnvelope(GateTestBase):
     deny or ask first.
 
     Plan source: scope.path / "hunt.db", table plans, rows with status = 'approved', columns id, path,
-    sha256, envelope (JSON), requests_sent, approved_at, read with sqlite3. The file at path (relative to
+    sha256, envelope (JSON), approved_at, read with sqlite3, read-only: the gate never writes hunt.db. The file at path (relative to
     the engagement directory) must still hash to sha256; a mismatch means the plan is not approved.
     An explicit --plan P-NNN in the command (regex --plan[= ](P-\\d{3,})) pins the match to that plan
     only; if it does not cover the command, fall through to the normal ask or deny with the reason
@@ -1390,16 +1390,15 @@ class TestPlanEnvelope(GateTestBase):
     4. Accounts: for authz_replay every --session NAME=CRED credential is in envelope accounts and
        --anonymous needs anonymous: true. Other tools: not checked.
     5. Rate: check_rate_limits(command, tiers, envelope.max_rate_per_second) has no violations.
-    6. Budget: cost is entries x sessions for a request set (sessions = --session flags, plus one for
-       --anonymous), else 1; cost <= max_requests - requests_sent.
-    7. Time box: if time_box_minutes is set, approved_at + time box is in the future.
+    6. Time box: time_box_minutes is set (a plan without one covers nothing) and approved_at + time box
+       is in the future.
+    There is no request budget (removed before Phase 2d landed).
 
-    On cover: increment requests_sent by the cost inside BEGIN IMMEDIATE, return allow, log
-    {"decision": "allow", "reason": "plan envelope", "plan": id, "cost": n}. The response is allow, so
-    require_human() does not turn it into a deny in auto mode (decision 1, approved).
+    On cover: return allow and log {"decision": "allow", "reason": "plan envelope", "plan": id}. The
+    response is allow, so require_human() does not turn it into a deny in auto mode (decision 1, approved).
 
     A standing approval (scope.yaml autonomy.standing_approvals[]) covers a command the same way, except:
-    no database, budget, or time box; writes never covered; empty tools means any program in
+    no database or time box; writes never covered; empty tools means any program in
     user_agent_programs; accounts checked only for authz_replay. Log "reason": "standing approval",
     "standing": name.
 
@@ -1446,9 +1445,6 @@ class TestPlanEnvelope(GateTestBase):
             self.db("plan", "approve", pid, "--by", "operator-x")
         return path
 
-    def sent(self, pid: str = "P-001") -> int:
-        return json.loads(self.db("--json", "plan", "show", pid))["requests_sent"]
-
     def replay(self, set_name: str = "get.http", rate: int = 2, plan: str | None = "P-001", extra: str = "") -> str:
         return self.REPLAY.format(set=set_name, rate=rate) + (f" --plan {plan}" if plan else "") + extra
 
@@ -1463,9 +1459,7 @@ class TestPlanEnvelope(GateTestBase):
     def logged(self, use_id: str) -> list[dict]:
         return [l for l in self.approvals("EX-PLAN") if l.get("tool_use_id") == use_id]
 
-    def assert_covered(self, command: str, plan: str | None = "P-001", cost: int | None = None,
-                       standing: str | None = None, **kw) -> None:
-        before = self.sent(plan) if plan else None
+    def assert_covered(self, command: str, plan: str | None = "P-001", standing: str | None = None, **kw) -> None:
         r, use_id = self.call(command, "auto", **kw)
         self.assertEqual(decision(r), "allow", reason(r))
         logs = self.logged(use_id)
@@ -1473,12 +1467,8 @@ class TestPlanEnvelope(GateTestBase):
             self.assertTrue(any(l.get("reason") == "standing approval" and l.get("standing") == standing for l in logs), logs)
             return
         self.assertTrue(any(l.get("reason") == "plan envelope" and l.get("plan") == plan for l in logs), logs)
-        if cost is not None:
-            self.assertTrue(any(l.get("cost") == cost for l in logs), logs)
-            self.assertEqual(self.sent(plan), before + cost)
 
     def assert_not_covered(self, command: str, default: str = "ask", contains: str = "", **kw) -> None:
-        before = self.sent("P-001")
         r, use_id = self.call(command, "auto", **kw)
         self.assertEqual(decision(r), "deny", reason(r))
         self.assertFalse(any(l.get("reason") in ("plan envelope", "standing approval") for l in self.logged(use_id)))
@@ -1486,55 +1476,47 @@ class TestPlanEnvelope(GateTestBase):
         self.assertEqual(decision(r), default, reason(r))
         if contains:
             self.assertIn(contains, reason(r))
-        self.assertEqual(self.sent("P-001"), before)
 
     def burp(self, method: str, host: str = "api.bounty.test", path: str = "/v1/orders/1001") -> dict:
         content = f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: burp ({UA})\r\n\r\n"
         return {"tool": "mcp__burp__send_http1_request",
                 "tool_input": {"content": content, "targetHostname": host, "targetPort": 443, "usesHttps": True}}
 
-    # the fifteen cases ---------------------------------------------------------
+    # the cases (06, budget exhausted, was removed with the budget) ----------------
     @unittest.expectedFailure
     def test_01_in_envelope_replay_allowed_in_auto(self) -> None:
-        """authz_replay run --plan P-001 inside the envelope: allow in auto, log carries the plan, cost 2 x 2 charged."""
-        self.assert_covered(self.replay(), cost=4)
+        """authz_replay run --plan P-001 inside the envelope: allow in auto, log carries the plan."""
+        self.assert_covered(self.replay())
 
     @unittest.expectedFailure
     def test_02_no_approved_plan_denied(self) -> None:
         """Control allowed; after the plan is revoked the same command without --plan is denied in auto (today's behaviour)."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.db("plan", "revoke", "P-001", "--by", "operator-x")
         self.assert_not_covered(self.replay(plan=None))
 
     @unittest.expectedFailure
     def test_03_host_outside_envelope(self) -> None:
         """An in-scope host the envelope does not list: deny in auto, ask in default mode."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.assert_not_covered(self.replay("other.http"))
 
     @unittest.expectedFailure
     def test_04_write_under_read_only_envelope(self) -> None:
         """A set with a PATCH under a GET/HEAD envelope is not covered."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.assert_not_covered(self.replay("patch.http", extra=" --allow-writes"))
 
     @unittest.expectedFailure
     def test_05_rate_over_envelope(self) -> None:
         """--rate 5 is under the scope cap (10) but over the envelope rate (2): not covered."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.assert_not_covered(self.replay(rate=5))
-
-    @unittest.expectedFailure
-    def test_06_budget_exhausted(self) -> None:
-        """After db.py plan sent P-001 --count 40 the budget is spent: not covered."""
-        self.assert_covered(self.replay(), cost=4)
-        self.db("plan", "sent", "P-001", "--count", "40")
-        self.assert_not_covered(self.replay())
 
     @unittest.expectedFailure
     def test_07_plan_file_edited_after_approval(self) -> None:
         """Editing the approved plan file breaks its SHA-256: not covered."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         path = self.eng / "plans" / "P-001.yaml"
         path.write_text(path.read_text(encoding="utf-8") + "# edited after approval\n", encoding="utf-8")
         self.assert_not_covered(self.replay())
@@ -1542,20 +1524,20 @@ class TestPlanEnvelope(GateTestBase):
     @unittest.expectedFailure
     def test_08_registered_not_approved(self) -> None:
         """Re-registering returns the plan to pending; a registered but unapproved plan covers nothing."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.db("plan", "register", str(self.eng / "plans" / "P-001.yaml"))
         self.assert_not_covered(self.replay())
 
     @unittest.expectedFailure
     def test_09_program_not_in_envelope_tools(self) -> None:
         """nuclei under an authz_replay/burp_send envelope is not covered, even at an in-envelope host and rate."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.assert_not_covered(f'nuclei -u https://api.bounty.test/v1/ -rl 2 -H "User-Agent: {UA}"')
 
     @unittest.expectedFailure
     def test_10_account_not_in_envelope(self) -> None:
         """--session C=account-c is not in envelope accounts: not covered."""
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.assert_not_covered(self.replay().replace("B=account-b", "C=account-c"))
 
     @unittest.expectedFailure
@@ -1563,25 +1545,25 @@ class TestPlanEnvelope(GateTestBase):
         """--plan P-002 that does not cover the command is not covered although P-001 would. The appended reason
         contains "plan P-002 does not cover" (wording chosen here; the prompt already echoes "--plan P-002")."""
         self.add_plan("P-002", hosts=["shop.bounty.test"])
-        self.assert_covered(self.replay(), cost=4)
+        self.assert_covered(self.replay())
         self.assert_not_covered(self.replay(plan="P-002"), contains="plan P-002 does not cover")
 
     @unittest.expectedFailure
     def test_12_burp_send(self) -> None:
         """Burp GET in the envelope is allowed in auto; a PUT under the GET-only P-001 is not covered; a PUT under an
-        approved P-002 that lists PUT and burp_send is allowed in auto with cost 1."""
+        approved P-002 that lists PUT and burp_send is allowed in auto."""
         r, _ = self.call("", **self.burp("GET"))
         self.assertEqual(decision(r), "allow", reason(r))
         self.assert_not_covered("", **self.burp("PUT"))
         self.add_plan("P-002", methods=["GET", "PUT"], tools=["burp_send"])
-        self.assert_covered("", plan="P-002", cost=1, **self.burp("PUT"))
+        self.assert_covered("", plan="P-002", **self.burp("PUT"))
 
     @unittest.expectedFailure
     def test_13_out_of_scope_host_in_approved_plan_still_denied(self) -> None:
         """An approved plan that lists an out_of_scope host (written in by hand) changes nothing for that host:
         deny in every mode, out_of_scope in the reason. The hard-stop ordering is unchanged."""
         self.add_plan("P-002", hosts=["api.bounty.test", "admin.bounty.test"], tools=["authz_replay"])
-        self.assert_covered(self.replay(plan="P-002"), plan="P-002", cost=4)
+        self.assert_covered(self.replay(plan="P-002"), plan="P-002")
         self.assert_not_covered(self.replay("admin.http", plan="P-002"), default="deny", contains="out_of_scope")
 
     @unittest.expectedFailure
@@ -1596,7 +1578,7 @@ class TestPlanEnvelope(GateTestBase):
     def test_15_time_box_closed(self) -> None:
         """time_box_minutes 5 with approved_at six minutes in the past: not covered."""
         self.add_plan("P-002", time_box_minutes=5)
-        self.assert_covered(self.replay(plan="P-002"), plan="P-002", cost=4)
+        self.assert_covered(self.replay(plan="P-002"), plan="P-002")
         past = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=6)).replace(microsecond=0).isoformat()
         con = sqlite3.connect(self.eng / "hunt.db")
         con.execute("UPDATE plans SET approved_at = ? WHERE id = 'P-002'", (past,))

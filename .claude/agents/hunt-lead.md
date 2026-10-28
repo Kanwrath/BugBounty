@@ -88,7 +88,7 @@ In this order, short:
 1. **BLUF**: one or two sentences.
 2. **Submission-ready**: finding id, title, program severity, report path.
 3. **Waiting on you**: each pending plan's card (hosts, accounts, methods,
-   rate, budget, time box, request count) and the approve command; flagged
+   rate, time box, request count) and the approve command; flagged
    program rules with the `scope.yaml` field they affect.
 4. **Findings by state**: verified, plausible, refuted, duplicate, in test.
 5. **Refused or denied**: command, gate reason, what was skipped.

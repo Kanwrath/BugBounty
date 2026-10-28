@@ -37,8 +37,9 @@ classification, the test window, allowed tiers, --rate at or under
 roe.max_requests_per_second, writes only with --allow-writes, no DELETE,
 redirects not followed, roe.required_user_agent in every User-Agent, and
 under --plan the plan's envelope (flow in tools, hosts, methods, account,
-rate, budget, time box) with the budget charged before the first send. The
-flow stops at a missing capture, a 429, or a request that gets no response.
+rate, time box), re-checked and recorded in hunt.db before the first send.
+The flow stops at a missing capture, a 429, or a request that gets no
+response.
 
 run refuses to send unless the gate classifies `python scripts/hunt/flow.py
 run` as program flow (hooks/secagents_gate.py GATED_SCRIPTS). Evidence: evidence/flows/<flow>/recordings/<sha12>.http keeps every
@@ -180,10 +181,9 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     problems = static_check(requests, set(variables))
     if problems:
         raise Refused("; ".join(problems))
-    budget_left = None
     if args.plan:
         try:
-            budget_left = authz_replay.check_test_plan(args.plan, scope, requests, sessions, float(args.rate), tool="flow")
+            authz_replay.check_test_plan(args.plan, scope, requests, sessions, float(args.rate), tool="flow")
         except authz_replay.Refused as exc:
             raise Refused(str(exc)) from exc
     strip = set(authz_replay.CREDENTIAL_HEADERS) | {n.lower() for s in sessions for n, _ in s.headers}
@@ -198,7 +198,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                           f"run the flow --anonymous if it logs in itself")
     return {"scope": scope, "tiers": tiers, "src": src, "data": data, "sha256": hashlib.sha256(data).hexdigest(),
             "requests": requests, "session": sessions[0], "variables": variables, "writes": writes,
-            "rate": float(args.rate), "plan": args.plan, "budget_left": budget_left, "strip": strip,
+            "rate": float(args.rate), "plan": args.plan, "strip": strip,
             "user_agent": scope.required_ua}
 
 
@@ -215,8 +215,7 @@ def describe(fp: dict[str, Any]) -> list[str]:
     if fp["user_agent"]:
         lines.append(f"User-Agent carries {fp['user_agent']!r}")
     if fp["plan"]:
-        lines.append(f"plan {fp['plan']}: approved, unchanged, envelope covers this flow"
-                     + (f"; {fp['budget_left']} request(s) of its budget left after it" if fp["budget_left"] is not None else ""))
+        lines.append(f"plan {fp['plan']}: approved, unchanged, envelope covers this flow")
     return lines
 
 
@@ -285,11 +284,10 @@ def run_dir(fp: dict[str, Any]) -> tuple[Path, Path]:
     raise Refused("could not allocate a run version")
 
 
-def charge_plan(fp: dict[str, Any], d: Path) -> None:
+def record_plan_run(fp: dict[str, Any], d: Path) -> None:
     hunt_db, db = open_db(fp["scope"])
     try:
-        db.plan_sent(fp["plan"], len(fp["requests"]), actor="cli", reserve=True,
-                     event=f"flow run: {len(fp['requests'])} request(s) charged to the plan", artifact=rel(fp["scope"], d))
+        db.plan_run(fp["plan"], f"flow run: {len(fp['requests'])} request(s) under the plan", artifact=rel(fp["scope"], d))
     except (hunt_db.CliError, sqlite3.Error) as exc:
         raise Refused(f"--plan {fp['plan']}: {exc}. Nothing was sent.") from exc
     finally:
@@ -316,7 +314,7 @@ def write_exchange(path: Path, idx: int, r: dict[str, Any], headers: list[tuple[
 def run(fp: dict[str, Any], send=authz_replay.send) -> dict[str, Any]:
     base, d = run_dir(fp)
     if fp["plan"]:
-        charge_plan(fp, d)
+        record_plan_run(fp, d)
     sess = fp["session"]
     opener = urllib.request.build_opener(authz_replay._NoRedirect(),
                                          urllib.request.HTTPSHandler(context=ssl.create_default_context()))

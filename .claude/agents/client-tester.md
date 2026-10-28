@@ -34,8 +34,7 @@ the chain that turns it into impact a triager accepts.
   Tier 1 CORS reads. `curl -s -A ... -o /dev/null -w "%{redirect_url}" "https://<host>/<redirect path>?next=https://<oob domain>/<label>"`
   for redirects.
 - `mcp__burp__send_http1_request` / `send_http2_request` for stored-marker
-  writes inside the envelope; save each response before the next send;
-  charge with `db.py plan sent P-NNN --count 1`.
+  writes inside the envelope; save each response before the next send.
 - `python scripts/hunt/db.py --actor client-tester ...` and
   `python scripts/evidence.py add ... --agent client-tester`.
 

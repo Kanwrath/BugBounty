@@ -34,7 +34,7 @@ the state of every step is in `hunt.db` (`python scripts/hunt/db.py status`).
 | 5 | app-mapper | Highest-ROI apps: `jsmap.py extract` on saved bundles, OpenAPI, one GraphQL introspection, auth model from the test accounts' own Burp history | 1 | `endpoints` and `auth_models` rows; coverage statement per host |
 | 6 | hunt-planner | Score hypotheses, write plans with `plan.py new`, `dry-run`, `validate`, `card`; `db.py plan register` | 0 | plans validate and are registered; each hypothesis names the one proving request pair |
 | 7 | operator | Read the card; `python scripts/hunt/db.py plan approve P-NNN --by <name>` in their own terminal, or deny | 0 | plan approved or denied at the CLI |
-| 8 | authz-tester, auth-tester, logic-tester, injection-tester, client-tester | Test inside the approved envelope only, `--plan P-NNN` on every gated script; evidence at send time | 2 | each candidate confirmed or refuted with saved pairs; budget and cleanup recorded |
+| 8 | authz-tester, auth-tester, logic-tester, injection-tester, client-tester | Test inside the approved envelope only, `--plan P-NNN` on every gated script; evidence at send time | 2 | each candidate confirmed or refuted with saved pairs; cleanup recorded |
 | 9 | triage-verifier | Clean-session reproduction; triager objections tested one by one; program severity | 1 | `verifications/F-*.json` with a verdict and each objection's result |
 | 10 | report-drafter | One submission per CONFIRMED finding from `templates/reports/hackerone-report.md` | 0 | checklist passes; `reports/h1-F-*.md` written |
 | 11 | hunt-lead | Report to the operator: BLUF, findings by state, plans pending with envelopes, untested surface, denials | 0 | report sent; tasks closed with outputs |
@@ -67,7 +67,7 @@ host run one at a time, because the rate cap is per command.
   operator can submit unchanged; every submitted finding has its report id
   and outcome recorded.
 - `db.py status` shows no task `in_progress` and no plan `approved` with
-  budget left and no owner.
+  its time box open and no owner.
 
 ## Stop conditions
 

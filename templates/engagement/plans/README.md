@@ -7,7 +7,7 @@ happens without one.
 Lifecycle, all local (Tier 0):
 
 ```bash
-python scripts/hunt/plan.py new --title "..." --hypotheses H-001 --hosts api.shop.test --rate 2 --budget 40 --classes authz_replay --tools authz_replay,burp_send --sets evidence/sets/orders.http
+python scripts/hunt/plan.py new --title "..." --hypotheses H-001 --hosts api.shop.test --rate 2 --classes authz_replay --tools authz_replay,burp_send --sets evidence/sets/orders.http
 python scripts/hunt/plan.py dry-run plans/P-001.yaml
 python scripts/hunt/plan.py validate plans/P-001.yaml
 python scripts/hunt/plan.py card plans/P-001.yaml

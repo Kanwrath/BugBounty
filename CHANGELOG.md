@@ -27,8 +27,7 @@ All notable changes to this project are documented here. The format follows
   allocated inside a transaction; assets, endpoints, auth models, hypotheses,
   tasks, plans, tests, findings, approvals, events, and notes; `plan register`
   records a plan file's SHA-256, `plan approve` is operator-run and appends to
-  `approvals.log`, `plan check` fails on a hash mismatch or a spent request
-  budget; `status`, `next`, `calibration`; atomic exports of `state.json`
+  `approvals.log`, `plan check` fails on a hash mismatch; `status`, `next`, `calibration`; atomic exports of `state.json`
   (schema violations reported, `--strict` fails), `timeline.md`, and
   `findings/index.json`; `import` of a legacy engagement; read-only `query`.
   17 tests in `tests/scripts/test_hunt_db.py`, including concurrent
@@ -37,7 +36,7 @@ All notable changes to this project are documented here. The format follows
   approval".
 - Phase 2, plans: `conventions/plan.schema.json` (id, engagement,
   hypotheses, envelope with hosts, methods without `DELETE`, accounts,
-  anonymous, rate, `max_requests`, payload classes, tools, OOB, time box;
+  anonymous, rate, payload classes, tools, OOB, a required time box;
   stop conditions, dry run, cleanup) and `plans/P-001.example.yaml` with fake
   data.
 - `scripts/hunt/plan.py`: `new` (id from `hunt.db`), `validate` (schema,
@@ -51,14 +50,15 @@ All notable changes to this project are documented here. The format follows
   not read it yet.
 - `scripts/authz_replay.py --plan P-NNN` for `check` and `run`: refuses
   unless the plan is approved and unchanged in `hunt.db` and its envelope
-  covers the run (tools, hosts, methods, accounts, anonymous, rate, remaining
-  budget, time box); `run` charges its sends to the plan before the first
-  one and records the plan id in `results.json` and `summary.md`. `check
+  covers the run (tools, hosts, methods, accounts, anonymous, rate, time
+  box); `run` re-checks the approval and records the run in `hunt.db`
+  before the first send, and records the plan id in `results.json` and
+  `summary.md`. `check
   --plan` stays Tier 0. 9 tests in `tests/scripts/test_authz_replay.py`
   and one assertion in the gate's `TestAuthzReplay`.
 - `scripts/hunt/db.py`: `HuntDB(..., readonly=True)` for callers that only
-  check, and `HuntDB.plan_sent(..., reserve=True)`, which re-checks approval
-  and budget in the same transaction as the increment; `plan sent` uses it.
+  check, and `HuntDB.plan_run()`, which re-checks that a plan is approved
+  and records a tool's run in the same transaction.
 - `hooks/README.md`: "Plans and standing approvals" section and the
   `authz_replay --plan` behaviour.
 - `tests/hooks/test_gate.py` `TestPlanEnvelope`: the fifteen envelope and
@@ -86,8 +86,8 @@ All notable changes to this project are documented here. The format follows
     429, a WAF challenge, a new 403, or an error streak, and reports a rate
     for the plan.
   - `flow.py` (`check`, `run`, `history`): multi-step flows with `# @capture`
-    and `[[name]]` placeholders, one actor, under `--plan` with the budget
-    charged first; recordings filed by hash and runs versioned, captured
+    and `[[name]]` placeholders, one actor, under `--plan` with the run
+    recorded first; recordings filed by hash and runs versioned, captured
     values redacted from evidence.
   - `common.py`: shared scope, database, gate-preview, and gate-interlock
     helpers.
@@ -145,6 +145,14 @@ All notable changes to this project are documented here. The format follows
 - `conventions/shared-rules.md` sections 2, 7, and 8: the task board is
   `hunt.db` through `db.py`; the plan bullet says the envelope is pending.
 
+### Removed
+
+- The plan request budget: envelope `max_requests`, the `plans.requests_sent`
+  column (new databases; an existing `hunt.db` keeps it unused), `db.py
+  plan sent`, `HuntDB.plan_sent`, `plan.py new --budget`, the dry-run
+  budget check, and the budget checks and charges in `authz_replay.py` and
+  `flow.py`. `TestPlanEnvelope` case 06 went with it.
+
 ### Security
 
 - The gate's plan-envelope step and standing approvals (Phase 2d,
@@ -155,10 +163,12 @@ All notable changes to this project are documented here. The format follows
   approved plan therefore grants nothing at the gate yet. The operator
   applies the change by hand; until then `TestPlanEnvelope` stays
   expected-failure.
-- When the gate step lands it charges `requests_sent` for an allowed
-  `authz_replay run --plan`, and the script charges the same sends itself;
-  remove one of the two increments in the same change, or budgets are
-  counted twice (safe direction: plans run out early).
+- Plans have no request budget: `max_requests`, `requests_sent`, and
+  `db.py plan sent` are gone, so the gate's envelope step will only read
+  `hunt.db` and an agent has no counter to refund. A plan is bounded by its
+  envelope and `time_box_minutes`, now required; repeated work will be
+  declared as loops and checked by the gate (`HANDOFF.md`, "Gate edit 1.4:
+  order").
 - The gate's `GATED_SCRIPTS` lists `probe` and `flow` (`HANDOFF.md`
   "Phase 4 gate entries", edit 1): `python scripts/hunt/probe.py run` is
   program `probe` (Tier 1, URL scope and `--max-rate` checked) and

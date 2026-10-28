@@ -94,7 +94,7 @@ Tables:
 | `auth_models` | how an app authenticates and which roles exist | asset_id, scheme, roles, accounts, token_lifetime |
 | `hypotheses` | what to test and why, scored | id, class, asset_id, endpoint_id, rationale, expected_payout, likelihood, cost, dedupe_penalty, score, status |
 | `tasks` | the task board (same fields as the old `state.json` task) | id, title, owner, status, tier_max, brief, depends_on, inputs, outputs, finding_ids, blocker, notes |
-| `plans` | registered test plans and their approval state | id, path, sha256, status (draft, pending, approved, revoked, denied, done), task_id, hypotheses, envelope, approved_by, approved_at, requests_sent |
+| `plans` | registered test plans and their approval state | id, path, sha256, status (draft, pending, approved, revoked, denied, done), task_id, hypotheses, envelope, approved_by, approved_at |
 | `tests` | each request pair sent under a plan and its verdict | plan_id, hypothesis_id, request_path, response_path, verdict |
 | `findings` | lifecycle index of `findings/*.json` | id, path, title, class, severity, status, verification_status, asset_id, hypothesis_id, report_id, program_outcome, verifier_confidence |
 | `approvals` | plan approvals and revocations, legacy gate records | kind, ref, actor, decision, sha256, at, note |
@@ -128,11 +128,10 @@ envelope:
   accounts: [account-a, account-b]       # names from scope.yaml credentials[]
   anonymous: true
   max_rate_per_second: 2                 # at or under roe.max_requests_per_second
-  max_requests: 120
   payload_classes: [authz_replay]        # from a fixed vocabulary in the schema
   tools: [authz_replay, burp_send]       # program names the gate knows
   oob: false
-  time_box_minutes: 90
+  time_box_minutes: 90                   # required; the plan ends when it closes
 stop_conditions: [another user's data in a response, 429, challenge page, repeated 5xx]
 dry_run:                                 # the exact request list, from the tool's check mode
   - file: evidence/sets/orders.http
@@ -163,19 +162,19 @@ Rules:
 tests are in `HANDOFF.md` ("Gate change"); the tests are in
 `tests/hooks/test_gate.py` `TestPlanEnvelope`, marked expected-failure until
 the operator applies the change. `scripts/authz_replay.py --plan` already
-enforces its side (plan approved, unchanged, envelope covers the run, budget
-charged).
+enforces its side (plan approved, unchanged, envelope covers the run, time
+box open).
 
 The gate gains one step between "tier in allowed_tiers" and "ask": if the
 command carries `--plan P-NNN` on a gated repository script, or is a Burp
 MCP send, and `db.py plan check P-NNN` succeeds, and the command's targets,
-method, account, rate, and remaining request budget fall inside the envelope,
+method, account, rate, and time box fall inside the envelope,
 the gate returns **allow and logs** in every permission mode. Outside the
 envelope, or with no plan, the gate behaves as today: ask in Manual and plan
 modes, deny elsewhere. Hard stops, out-of-scope targets, and
-`roe.prohibited` are never affected by a plan. Each allowed send decrements
-the plan's request budget (`plan sent`), so a plan cannot be replayed beyond
-what the operator saw.
+`roe.prohibited` are never affected by a plan. There is no request budget:
+a plan is bounded by its envelope and its time box, and repeated work is
+declared as loops in the plan (`HANDOFF.md`, gate edit 1.4e).
 
 *Decision 1:* allow in-envelope Tier 2 in **every** permission mode
 (recommended; it is what makes auto mode usable), or only in Manual and plan
@@ -340,7 +339,7 @@ marked expected-failure with a description.
 | Plan edited after approval | SHA-256 recorded at approval; `plan check` fails on mismatch; gate falls back to ask or deny |
 | Plan approved in chat, not at the CLI | Only `db.py plan approve` writes the approval row; the gate reads the database, not the transcript |
 | An agent runs `db.py plan approve` itself | Prompts forbid it; gate change 10 denies it in every mode. A direct `sqlite3` write to `hunt.db` or interpreter code is not caught by the gate (known limit, section 11) |
-| Replay beyond what the operator saw | `max_requests` budget decremented per allowed send; budget exhausted means ask or deny |
+| Replay beyond what the operator saw | required time box; declared loops with per-run volume and frequency checked by the gate (gate edit 1.4e); anything beyond means ask or deny |
 | Writes under a read-only plan | Methods are part of the envelope; `authz_replay.py` refuses writes without `--allow-writes`, and the gate checks the request set |
 | Rate above the cap | Schema caps the plan rate at `roe.max_requests_per_second`; rate flags still checked per command |
 | OOB payloads to a public callback service | Envelope `oob` only permits `roe.oob_domains`; the gate denies other callback hosts |

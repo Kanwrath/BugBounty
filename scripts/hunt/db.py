@@ -14,7 +14,7 @@ Commands (run `<command> --help` for arguments):
   auth            set or show an asset's authentication model
   hypothesis      add, list, set
   task            add, set, list
-  plan            register, approve, deny, revoke, check, sent, list, show
+  plan            register, approve, deny, revoke, check, list, show
   test            add, list
   finding         register, set, list
   event           add, list
@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS plans (
   id TEXT PRIMARY KEY, path TEXT NOT NULL, sha256 TEXT NOT NULL, title TEXT,
   status TEXT NOT NULL DEFAULT 'pending', task_id TEXT, hypotheses TEXT, envelope TEXT,
-  approved_by TEXT, approved_at TEXT, decided_note TEXT, requests_sent INTEGER NOT NULL DEFAULT 0,
+  approved_by TEXT, approved_at TEXT, decided_note TEXT,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tests (
   id INTEGER PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES plans(id), hypothesis_id TEXT,
@@ -430,42 +430,24 @@ class HuntDB:
             result["approved_sha256"] = row["sha256"]
             result["current_sha256"] = current
             return result
-        envelope = uj(row["envelope"], {}) or {}
-        budget = envelope.get("max_requests")
-        sent = int(row["requests_sent"])
-        if isinstance(budget, int) and sent >= budget:
-            result["reason"] = f"request budget spent ({sent}/{budget})"
-            return result
-        result.update({"ok": True, "envelope": envelope, "requests_sent": sent, "requests_remaining":
-                       (budget - sent) if isinstance(budget, int) else None, "sha256": current})
+        result.update({"ok": True, "envelope": uj(row["envelope"], {}) or {}, "sha256": current})
         return result
 
-    def plan_sent(self, plan_id: str, count: int, actor: str = "cli", event: str | None = None,
-                  artifact: str | None = None, reserve: bool = False) -> int:
-        """Add count to the plan's requests_sent (and log an event if given); return the new total.
+    def plan_run(self, plan_id: str, event: str, actor: str = "cli", artifact: str | None = None) -> None:
+        """Record a tool's run under a plan, refusing unless the plan is still approved.
 
-        reserve: a tool about to send. Inside the same transaction the plan must still be approved and
-        count must fit its max_requests, so two runs cannot both spend the last of a budget.
+        A tool calls this before its first send, so a plan revoked after the tool's own check stops it.
         """
         self.begin()
         try:
             row = self.plan_row(plan_id)
-            if reserve:
-                budget = (uj(row["envelope"], {}) or {}).get("max_requests")
-                if row["status"] != "approved":
-                    raise CliError(f"plan {plan_id} is {row['status']}, not approved")
-                if isinstance(budget, int) and int(row["requests_sent"]) + count > budget:
-                    raise CliError(f"{count} request(s) would exceed plan {plan_id}'s budget "
-                                   f"({row['requests_sent']}/{budget} sent)")
-            self.conn.execute("UPDATE plans SET requests_sent = requests_sent + ?, updated_at = ? WHERE id = ?",
-                              (count, now_iso(), plan_id))
-            if event:
-                self.event(actor, event, ref=plan_id, artifact=artifact)
+            if row["status"] != "approved":
+                raise CliError(f"plan {plan_id} is {row['status']}, not approved")
+            self.event(actor, event, ref=plan_id, artifact=artifact)
             self.commit()
         except Exception:
             self.rollback()
             raise
-        return int(self.plan_row(plan_id)["requests_sent"])
 
     # out-of-band tokens ---------------------------------------------------
     def oob_token_add(self, base: str, ref: str, plan_id: str | None = None, actor: str = "cli") -> dict[str, Any]:
@@ -1065,16 +1047,13 @@ def cmd_plan(db: HuntDB, args: argparse.Namespace) -> None:
         out(args, result, ("ok" if result["ok"] else f"not ok: {result.get('reason')}"))
         if not result["ok"]:
             sys.exit(1)
-    elif args.sub == "sent":
-        new = db.plan_sent(args.id, args.count)
-        out(args, {"id": args.id, "requests_sent": new}, f"{args.id} requests_sent={new}")
     elif args.sub == "show":
         row = db.plan_row(args.id)
         data = dict(row) | {"envelope": uj(row["envelope"]), "hypotheses": uj(row["hypotheses"])}
         out(args, data, json.dumps(data, indent=2))
     else:
         rows = [dict(r) | {"envelope": uj(r["envelope"]), "hypotheses": uj(r["hypotheses"])} for r in db.conn.execute("SELECT * FROM plans ORDER BY id")]
-        text = "\n".join(f"{r['id']}  {r['status']:<9} sent={r['requests_sent']:<4} {r['title'] or r['path']}" for r in rows)
+        text = "\n".join(f"{r['id']}  {r['status']:<9} {r['title'] or r['path']}" for r in rows)
         out(args, rows, text or "(no plans)")
 
 
@@ -1088,7 +1067,6 @@ def cmd_test(db: HuntDB, args: argparse.Namespace) -> None:
             db.conn.execute(
                 "INSERT INTO tests(plan_id, hypothesis_id, request_path, response_path, verdict, notes, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (args.plan, args.hypothesis, args.request, args.response, args.verdict, args.notes, now_iso()))
-            db.conn.execute("UPDATE plans SET requests_sent = requests_sent + 1, updated_at = ? WHERE id = ?", (now_iso(), args.plan))
             if args.hypothesis and args.verdict in ("confirmed", "refuted"):
                 db.conn.execute("UPDATE hypotheses SET status = ?, updated_at = ? WHERE id = ?", (args.verdict, now_iso(), args.hypothesis))
             elif args.hypothesis:
@@ -1225,7 +1203,7 @@ def cmd_status(db: HuntDB, args: argparse.Namespace) -> None:
             env = p["envelope"] or {}
             lines.append(f"  {p['id']}  {p['title'] or p['path']}")
             lines.append(f"      hosts={env.get('hosts')} methods={env.get('methods')} accounts={env.get('accounts')} "
-                         f"rate={env.get('max_rate_per_second')}/s budget={env.get('max_requests')} tools={env.get('tools')}")
+                         f"rate={env.get('max_rate_per_second')}/s time box={env.get('time_box_minutes')} min tools={env.get('tools')}")
         lines.append("")
     if s["blocked_tasks"]:
         lines.append("BLOCKED / AWAITING")
@@ -1516,9 +1494,6 @@ def build_parser() -> argparse.ArgumentParser:
         a.add_argument("--note")
     a = ss.add_parser("check")
     a.add_argument("id")
-    a = ss.add_parser("sent")
-    a.add_argument("id")
-    a.add_argument("--count", type=int, default=1)
     a = ss.add_parser("show")
     a.add_argument("id")
     ss.add_parser("list")

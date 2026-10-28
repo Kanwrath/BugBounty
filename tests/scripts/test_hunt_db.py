@@ -167,14 +167,14 @@ class TestTasksAndExport(DbBase):
 
 
 class TestPlans(DbBase):
-    def write_plan(self, pid: str = "P-001", budget: int = 10) -> Path:
+    def write_plan(self, pid: str = "P-001") -> Path:
         plans = self.eng / "plans"
         plans.mkdir(exist_ok=True)
         p = plans / f"{pid}.json"
         p.write_text(json.dumps({
             "id": pid, "title": "Orders authz", "hypotheses": ["H-001"],
             "envelope": {"hosts": ["api.shop.test"], "methods": ["GET"], "accounts": ["account-a", "account-b"],
-                         "max_rate_per_second": 2, "max_requests": budget, "tools": ["authz_replay"]},
+                         "max_rate_per_second": 2, "tools": ["authz_replay"], "time_box_minutes": 60},
         }), encoding="utf-8")
         return p
 
@@ -183,8 +183,8 @@ class TestPlans(DbBase):
         run(self.eng, "asset", "add", "api.shop.test", "--scope-status", "in", "--eligibility", "bounty")
         run(self.eng, "hypothesis", "add", "--class", "authz", "--host", "api.shop.test", "--rationale", "sequential ids")
 
-    def test_register_approve_check_budget(self) -> None:
-        p = self.write_plan(budget=2)
+    def test_register_approve_check(self) -> None:
+        p = self.write_plan()
         r = run_json(self.eng, "plan", "register", str(p))
         self.assertEqual(r["id"], "P-001")
         self.assertEqual(r["status"], "pending")
@@ -195,16 +195,15 @@ class TestPlans(DbBase):
         run(self.eng, "plan", "approve", "P-001", "--by", "operator-x")
         chk = run_json(self.eng, "plan", "check", "P-001")
         self.assertTrue(chk["ok"])
-        self.assertEqual(chk["requests_remaining"], 2)
+        self.assertNotIn("requests_remaining", chk)
         log = (self.eng / "approvals.log").read_text(encoding="utf-8").strip().splitlines()
         rec = json.loads(log[-1])
         self.assertEqual(rec["event"], "plan_approved")
         self.assertEqual(rec["by"], "operator-x")
         self.assertEqual(rec["envelope"]["hosts"], ["api.shop.test"])
         run(self.eng, "test", "add", "--plan", "P-001", "--hypothesis", "H-001", "--verdict", "candidate")
-        run(self.eng, "plan", "sent", "P-001")
-        chk = run_json(self.eng, "plan", "check", "P-001", expect=1)
-        self.assertIn("budget", chk["reason"])
+        self.assertTrue(run_json(self.eng, "plan", "check", "P-001")["ok"])  # no budget to spend
+        run(self.eng, "plan", "sent", "P-001", expect=2)  # the subcommand is gone
 
     def test_edit_after_approval_unapproves(self) -> None:
         p = self.write_plan()
@@ -287,7 +286,7 @@ class TestFindingsNextAndImport(DbBase):
         plans = self.eng / "plans"
         plans.mkdir()
         p = plans / "P-001.json"
-        p.write_text(json.dumps({"id": "P-001", "title": "ssrf", "hypotheses": ["H-001"], "envelope": {"hosts": ["api.shop.test"], "max_requests": 5}}), encoding="utf-8")
+        p.write_text(json.dumps({"id": "P-001", "title": "ssrf", "hypotheses": ["H-001"], "envelope": {"hosts": ["api.shop.test"]}}), encoding="utf-8")
         run(self.eng, "plan", "register", str(p))
         step = run_json(self.eng, "next")[0]
         self.assertEqual(step["role"], "operator")

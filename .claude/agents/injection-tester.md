@@ -35,8 +35,7 @@ that names the injected token is the proof; data extraction is not.
   request ids.
 - `mcp__burp__send_http1_request` / `send_http2_request`, or
   `curl -s -A "curl (<roe.required_user_agent>)" ...`, one request per probe,
-  inside the envelope. Save each response before the next send; charge
-  Burp sends with `db.py plan sent P-NNN --count 1`.
+  inside the envelope. Save each response before the next send.
 - `python scripts/hunt/db.py --actor injection-tester ...` and
   `python scripts/evidence.py add ... --agent injection-tester`.
 
@@ -69,7 +68,7 @@ that names the injected token is the proof; data extraction is not.
    correlated interaction as evidence,
    `db.py finding register ... --class ssrf|sqli|ssti|injection --hypothesis H-...`.
    A second probe on the same parameter is allowed only to rule out a cache
-   or a reflection, and is charged to the budget.
+   or a reflection.
 
 ## Gate status
 

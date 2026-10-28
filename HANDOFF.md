@@ -14,7 +14,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 | 2a | `conventions/plan.schema.json`, `plans/P-001.example.yaml` | **Done** |
 | 2b | `scripts/hunt/plan.py` (new, validate, dry-run, card, diff, check), `tests/scripts/test_hunt_plan.py` | **Done**, 13 tests pass |
 | 2c | `autonomy.standing_approvals` in `conventions/scope.schema.json` and the template comment | **Done** (schema only; gate does not read it yet) |
-| 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | Tests **done**: `TestPlanEnvelope`, 15 cases, expected-failure. Gate code **not done. Operator work.** See "Gate change" below |
+| 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | Tests **done**: `TestPlanEnvelope`, 14 cases (case 06 went with the budget), expected-failure. Gate code **not done**; see "Gate edit 1.4: order" and "Gate change" below |
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
@@ -25,7 +25,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 180 run: OK, 15 expected failures (all TestPlanEnvelope); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 179 run: OK, 14 expected failures (all TestPlanEnvelope); TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 147 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 asserts 4 pending gate changes at today's decision
@@ -116,14 +116,35 @@ and approvals move to a separate terminal, which is the intent.
   `rule_against`) and tests. `docs/architecture.md` section 7, item 11.
 - **Gate text.** Done: `handle_subagent_start` now tells agents to report
   to `hunt-lead` (`test_subagent_start_without_engagement_names_hunt_lead`).
-- **Burp budget charging.** Testers charge Burp sends with `db.py plan sent`
-  because the gate does not. When the envelope step charges Burp sends, drop
-  that instruction from `shared-rules.md` section 2 and the six Tier 2
-  prompts, or budgets count twice.
+- **Burp budget charging.** Moot: the request budget is gone ("Gate edit
+  1.4: order", step 0), and with it the testers' `db.py plan sent`.
 - **Predecessor leftovers.** `finding.schema.json` `remediation.owner` lists
   predecessor roles and `triage` is SOC-shaped; `templates/engagement/` still
   has `iocs/`, `detections/`, `hunts/`, `samples/` (no longer required by the
   validator). Prompts do not use them.
+
+## Gate edit 1.4: order (agreed with the operator, 2026-10-28)
+
+The operator decided plans carry **no request budget**: a plan is bounded by
+its envelope and a required time box, and repeated work is declared up
+front. One commit each:
+
+| Step | Change | State |
+|---|---|---|
+| 0 | Remove the request budget (`max_requests`, `requests_sent`, `db.py plan sent`, the scripts' charging) and make `time_box_minutes` required | **Done** |
+| 1.4a | Envelope for Bash commands: `TestPlanEnvelope` 01-05, 07-11, 13, 15 and the four SC-001 markers | Not started |
+| 1.4b | Burp sends (`burp_send`): test 12 | Not started |
+| 1.4c | Standing approvals: test 14 | Not started |
+| 1.4d | Deny agent writes (`Write`, `Edit`, shell redirects, `sqlite3`) to `approvals.log` and `hunt.db`, so 1.4e can trust the log | Spec and tests to write first |
+| 1.4e | `loops` in the plan schema (per activity: requests per run, runs, minimum gap), a volume line on `plan.py card`, and two gate checks: a command over the declared requests per run, or a covered command sooner than the declared gap after the last one under that plan (from `approvals.log`), is not covered | Spec and tests to write first |
+
+Without the budget the gate only reads `hunt.db`. Before the first send,
+`authz_replay run --plan` and `flow.py run --plan` call
+`HuntDB.plan_run()`, which re-checks in one transaction that the plan is
+still approved and records the run as an event; nothing is counted. An
+existing `hunt.db` keeps an unused `requests_sent` column (no destructive
+migration). Scanners with wordlists are not sized by 1.4e; they stay bounded
+by tools, rate, and time box.
 
 ## Why the gate change is operator work
 
@@ -151,8 +172,8 @@ with `entries` and `writes`), the command string, `payload["tool_name"]`
 and the raised `tier`.
 
 Plan source: `scope.path / "hunt.db"`, table `plans`, rows with
-`status = 'approved'`, columns `id, path, sha256, envelope (JSON), requests_sent,
-approved_at`. Read with `sqlite3` from the standard library. Verify the file at
+`status = 'approved'`, columns `id, path, sha256, envelope (JSON),
+approved_at`. Read with `sqlite3` from the standard library, read-only. Verify the file at
 `path` (relative to the engagement directory) still hashes to `sha256`; a
 mismatch means the plan is not approved.
 
@@ -178,21 +199,18 @@ A plan **covers** a command when all of these hold:
    Other tools cannot be checked for accounts; skip.
 5. Rate: `check_rate_limits(command, tiers, envelope.max_rate_per_second)`
    returns no violations for rate-capable programs.
-6. Budget: cost is `entries × sessions` for a request set (sessions = number of
-   `--session` flags plus one if `--anonymous`), else 1. Cost must be at or
-   under `max_requests - requests_sent`.
-7. Time box: if `time_box_minutes` is set, `approved_at + time_box` is in the
-   future.
+6. Time box: `time_box_minutes` is set (a plan without one covers nothing)
+   and `approved_at + time_box` is in the future.
 
-On cover: increment `requests_sent` by the cost inside `BEGIN IMMEDIATE`,
-return `allow`, and log `{"decision": "allow", "reason": "plan envelope",
-"plan": id, "cost": n}`. Because the response is `allow`, `require_human()`
+(A seventh rule, a request budget, was removed with the budget.)
+
+On cover: return `allow` and log `{"decision": "allow", "reason": "plan
+envelope", "plan": id}`. The gate writes nothing to `hunt.db`. Because the response is `allow`, `require_human()`
 does not turn it into a deny in auto mode; that is the intended effect
 (decision 1, approved).
 
 A **standing approval** (`scope.yaml autonomy.standing_approvals[]`) covers a
-command the same way with these differences: no database, no budget, no time
-box; writes are never covered; `tools` empty means any program in
+command the same way with these differences: no database, no time box; writes are never covered; `tools` empty means any program in
 `user_agent_programs`; `accounts` is checked only for `authz_replay`. Log
 `"reason": "standing approval", "standing": name`.
 
@@ -204,12 +222,12 @@ payload with `"permission_mode": "auto"` so the test proves the auto-mode
 allow:
 
 1. In-envelope `authz_replay run --plan P-001` → `allow`; log carries the plan
-   id; `requests_sent` grew by entries × sessions.
+   id.
 2. Same command, no `--plan`, no approved plan → `deny` (today's behaviour).
 3. Host outside the envelope → `deny` in auto, `ask` in default mode.
 4. Write set (`PATCH`) under a GET-only envelope → not covered.
 5. `--rate 5` over an envelope rate of 2 → not covered.
-6. Budget exhausted (`db.py plan sent P-001 --count 40`) → not covered.
+6. (Removed with the budget.)
 7. Plan file edited after approval → not covered (hash).
 8. Plan registered but not approved → not covered.
 9. `nuclei` under an authz-only envelope → not covered.
@@ -244,12 +262,9 @@ executable.
   through the CLI rather than hand-editing an approved file (an edit would
   fail on the hash first).
 
-When the change lands: remove the fifteen `@unittest.expectedFailure`
-markers, and remove one of the two budget increments for `authz_replay run
---plan`. The script already charges `requests × sessions` before its first
-send (`HuntDB.plan_sent(..., reserve=True)`), and the gate will charge
-the same cost on allow. Keeping only the gate's increment means the
-script's charge goes, but leave its `reserve` budget re-check in place.
+When the change lands: remove the fourteen `@unittest.expectedFailure`
+markers. (The double budget charge this paragraph used to warn about is
+gone with the budget.)
 
 ## Phase 4 gate entries (applied)
 
@@ -343,11 +358,10 @@ files; `TestHuntScripts.test_local_tools_and_check_modes_are_tier0` covers it.
 ## Phase 2e: `authz_replay.py --plan`
 
 **Done** as below, with two differences: the envelope is checked too
-(tools, hosts, methods, accounts, anonymous, rate, remaining budget, time
-box), and `run` charges the budget **before** the first send, in the same
-transaction as a re-check of approval and budget, so two parallel runs
-cannot both spend the last of it and a crash over-charges rather than
-under-charges. The original brief:
+(tools, hosts, methods, accounts, anonymous, rate, time box), and `run`
+re-checks the approval in a transaction before the first send
+(`HuntDB.plan_run()`). The original brief's `plan sent` increment was
+built and later removed with the budget. The original brief:
 
 Add `--plan P-NNN` to both `check` and `run` (in `main()`, argument block at
 about line 486). In `build_plan()`, when `--plan` is given: open

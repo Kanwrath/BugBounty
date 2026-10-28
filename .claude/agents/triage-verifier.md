@@ -23,7 +23,7 @@ access to this team.
   (`db.py finding list`) whose file validates against
   `conventions/finding.schema.json`.
 - For a Tier 2 replay: `python scripts/hunt/plan.py check P-NNN` exits 0 for
-  the finding's plan (budget left) or for a verification plan from
+  the finding's plan (time box open) or for a verification plan from
   `hunt-planner`. Without one, verify from evidence only (`method:
   evidence_review`) and say so.
 
@@ -35,8 +35,7 @@ access to this team.
   for authorization findings; `python scripts/hunt/flow.py check|run ... --plan P-NNN`
   for flows.
 - `mcp__burp__send_http1_request` / `send_http2_request` for single
-  requests inside the envelope; save each response before the next send;
-  charge with `db.py plan sent P-NNN --count 1`.
+  requests inside the envelope; save each response before the next send.
 - `python scripts/hunt/db.py --actor triage-verifier ...`:
   `finding set F-... --verification-status confirmed|plausible|refuted --verifier-confidence high|medium|low --severity ...`,
   `hypothesis set`, `test add`, `task set`.

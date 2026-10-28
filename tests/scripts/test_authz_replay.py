@@ -371,15 +371,14 @@ envelope:
   accounts: [account-a, account-b]
   anonymous: {anonymous}
   max_rate_per_second: 50
-  max_requests: {budget}
   payload_classes: [authz_replay]
   tools: {tools}
   oob: false
-{extra}"""
+{box}"""
 
 
 class TestPlanFlag(ReplayBase):
-    """--plan P-NNN: approved and unchanged in hunt.db, envelope covers the run, budget charged by run."""
+    """--plan P-NNN: approved and unchanged in hunt.db, envelope covers the run, run recorded in hunt.db."""
     GET_SET = "### me\nGET {base}/v1/me\n\n### leaky\n# @owner A\nGET {base}/v1/accounts/1001\n"
 
     def setUp(self) -> None:
@@ -393,18 +392,15 @@ class TestPlanFlag(ReplayBase):
         return proc.stdout
 
     def plan(self, pid: str = "P-001", approve: bool = True, hosts: str = "[127.0.0.1]", methods: str = "[GET, HEAD]",
-             anonymous: str = "true", budget: int = 40, tools: str = "[authz_replay, burp_send]", extra: str = "") -> Path:
+             anonymous: str = "true", tools: str = "[authz_replay, burp_send]", box: int | None = 120) -> Path:
         path = self.eng / "plans" / f"{pid}.yaml"
         path.parent.mkdir(exist_ok=True)
-        path.write_text(PLAN.format(pid=pid, hosts=hosts, methods=methods, anonymous=anonymous, budget=budget,
-                                    tools=tools, extra=extra), encoding="utf-8")
+        path.write_text(PLAN.format(pid=pid, hosts=hosts, methods=methods, anonymous=anonymous, tools=tools,
+                                    box=f"  time_box_minutes: {box}\n" if box else ""), encoding="utf-8")
         self.db("plan", "register", str(path))
         if approve:
             self.db("plan", "approve", pid, "--by", "operator-x")
         return path
-
-    def sent(self, pid: str = "P-001") -> int:
-        return json.loads(self.db("--json", "plan", "show", pid))["requests_sent"]
 
     def replay(self, command: str, *extra: str, text: str | None = None) -> tuple[int, str, str]:
         p = self.write_set(text or self.GET_SET)
@@ -417,26 +413,26 @@ class TestPlanFlag(ReplayBase):
         self.assertEqual(Api.seen, [])
         return err
 
-    def test_check_passes_charges_nothing(self) -> None:
+    def test_check_passes_records_nothing(self) -> None:
         self.plan()
         rc, out, err = self.replay("check", "--anonymous")
         self.assertEqual(rc, 0, err)
-        self.assertIn("plan P-001: approved, unchanged, envelope covers this run; 34 request(s)", out)
+        self.assertIn("plan P-001: approved, unchanged, envelope covers this run", out)
         self.assertIn("nothing was sent", out)
         self.assertEqual(Api.seen, [])
-        self.assertEqual(self.sent(), 0)
+        self.assertEqual(sqlite3.connect(self.eng / "hunt.db").execute(
+            "SELECT count(*) FROM events WHERE event LIKE 'authz_replay run%'").fetchone()[0], 0)
 
-    def test_run_records_plan_and_charges_budget(self) -> None:
+    def test_run_records_plan(self) -> None:
         self.plan()
         rc, out, err = self.replay("run", "--anonymous", "--out", "evidence/authz/plan")
         self.assertEqual(rc, 0, err)
         self.assertEqual(len(Api.seen), 6)  # 2 requests x 3 sessions
-        self.assertEqual(self.sent(), 6)
         outdir = self.eng / "evidence" / "authz" / "plan"
         self.assertEqual(json.loads((outdir / "results.json").read_text(encoding="utf-8"))["plan"], "P-001")
         self.assertIn("under plan P-001", (outdir / "summary.md").read_text(encoding="utf-8"))
         events = sqlite3.connect(self.eng / "hunt.db").execute("SELECT event, ref, artifact FROM events").fetchall()
-        self.assertIn(("authz_replay run: 6 request(s) charged to the plan", "P-001", "evidence/authz/plan"), events)
+        self.assertIn(("authz_replay run: 6 request(s) under the plan", "P-001", "evidence/authz/plan"), events)
 
     def test_run_without_plan_records_none(self) -> None:
         p = self.write_set("### me\nGET {base}/v1/me\n")
@@ -451,9 +447,8 @@ class TestPlanFlag(ReplayBase):
         self.assertIn("not approved", self.refused())
         self.db("plan", "approve", "P-001", "--by", "operator-x")
         path = self.eng / "plans" / "P-001.yaml"
-        path.write_text(path.read_text(encoding="utf-8").replace("max_requests: 40", "max_requests: 400"), encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("max_rate_per_second: 50", "max_rate_per_second: 49"), encoding="utf-8")
         self.assertIn("sha256 mismatch", self.refused(command="run"))
-        self.assertEqual(self.sent(), 0)
 
     def test_no_hunt_db(self) -> None:
         (self.eng / "hunt.db").unlink()
@@ -465,7 +460,7 @@ class TestPlanFlag(ReplayBase):
             ({"methods": "[GET]"}, ("--allow-writes",), "PATCH is not in envelope methods"),
             ({"anonymous": "false"}, ("--anonymous",), "--anonymous needs envelope anonymous: true"),
             ({"tools": "[burp_send]"}, (), "authz_replay is not in envelope tools"),
-            ({"budget": 3}, (), "4 sends are over the budget left (3 of max_requests 3)"),
+            ({"box": None}, (), "the plan has no time_box_minutes"),
         ]
         write_set = self.GET_SET + "\n### rename\n# @owner B\nPATCH {base}/v1/accounts/2002\n\n{}\n"
         for i, (over, extra, expected) in enumerate(cases, 1):
@@ -493,11 +488,8 @@ class TestPlanFlag(ReplayBase):
         self.assertEqual(rc, 2, err)
         self.assertIn("--session C: credential 'account-c' is not in envelope accounts", err)
 
-    def test_budget_spent_and_time_box(self) -> None:
-        self.plan(extra="  time_box_minutes: 5\n")
-        self.db("plan", "sent", "P-001", "--count", "40")
-        self.assertIn("request budget spent (40/40)", self.refused())
-        self.plan(pid="P-002", extra="  time_box_minutes: 5\n")
+    def test_time_box_closed(self) -> None:
+        self.plan(pid="P-002", box=5)
         past = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=6)).replace(microsecond=0).isoformat()
         con = sqlite3.connect(self.eng / "hunt.db")
         con.execute("UPDATE plans SET approved_at = ? WHERE id = 'P-002'", (past,))
@@ -508,18 +500,16 @@ class TestPlanFlag(ReplayBase):
         self.assertEqual(rc, 2, err)
         self.assertIn("the time box closed", err)
 
-    def test_reserve_is_atomic_with_budget(self) -> None:
-        # Another run spends the budget between check and run: the reservation refuses before any send.
-        self.plan(budget=6)
+    def test_plan_run_rechecks_approval(self) -> None:
+        # The plan is revoked between the tool's check and its first send: the record before sending refuses.
+        self.plan()
         hunt_db = authz_replay._load_hunt_module("db")
         db = hunt_db.HuntDB(self.eng)
         try:
+            db.plan_run("P-001", "authz_replay run: 1 request(s) under the plan")
+            self.db("plan", "revoke", "P-001", "--by", "operator-x")
             with self.assertRaises(hunt_db.CliError):
-                db.plan_sent("P-001", 7, reserve=True)
-            self.assertEqual(db.plan_sent("P-001", 6, reserve=True), 6)
-            with self.assertRaises(hunt_db.CliError):
-                db.plan_sent("P-001", 1, reserve=True)
-            self.assertEqual(db.plan_sent("P-001", 1), 7)  # the operator's manual `plan sent` is not capped
+                db.plan_run("P-001", "authz_replay run: 1 request(s) under the plan")
         finally:
             db.conn.close()
 

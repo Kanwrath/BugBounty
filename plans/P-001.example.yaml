@@ -16,7 +16,6 @@ envelope:
   accounts: [account-a, account-b]
   anonymous: true
   max_rate_per_second: 2
-  max_requests: 40
   payload_classes: [authz_replay]
   tools: [authz_replay, burp_send]
   oob: false

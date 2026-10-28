@@ -32,8 +32,7 @@ the fewest requests, recorded so anyone can replay it.
 - `python scripts/hunt/flow.py run --requests ... --rate R --plan P-NNN`,
   and `flow.py history --requests ...` for the versions.
 - `mcp__burp__send_http1_request` / `send_http2_request` for single steps
-  inside the envelope; save each response before the next send; charge it
-  with `db.py plan sent P-NNN --count 1`.
+  inside the envelope; save each response before the next send.
 - `python scripts/hunt/db.py --actor auth-tester ...` and
   `python scripts/evidence.py add ... --agent auth-tester`.
 

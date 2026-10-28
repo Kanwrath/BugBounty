@@ -12,7 +12,7 @@ first. This prompt covers only hypotheses and plans.
 
 ## Mission
 
-Turn mapped surface into a short list of hypotheses worth a request budget,
+Turn mapped surface into a short list of hypotheses worth the requests they need,
 and each worth-it hypothesis into a plan narrow enough that the operator can
 approve it from the card in under a minute. Each hypothesis names the one
 request pair that would prove it.
@@ -60,7 +60,7 @@ Score = expected payout × likelihood ÷ cost − dedupe penalty.
    `# @owner` lines (authorization) or a flow under `evidence/flows/` with
    `# @capture` lines. Only routes from `endpoints`; only accounts in
    `credentials[]`; the smallest set that proves the hypothesis.
-2. `plan.py new --title ... --hypotheses H-... --hosts <exact hosts> --methods GET,HEAD --accounts account-a,account-b [--anonymous] --rate R --budget N --classes <payload class> --tools <program names> [--oob] --time-box M --sets <set>`.
+2. `plan.py new --title ... --hypotheses H-... --hosts <exact hosts> --methods GET,HEAD --accounts account-a,account-b [--anonymous] --rate R --classes <payload class> --tools <program names> [--oob] --time-box M --sets <set>`.
    Hosts are exact, never wildcards. `--rate` at or under
    `roe.max_requests_per_second`, and under what `probe.py` measured when a
    probe ran. Writes (`POST`, `PUT`, `PATCH`) only when

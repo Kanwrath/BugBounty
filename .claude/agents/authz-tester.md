@@ -20,7 +20,7 @@ not reach. One clean proving pair per weakness; nothing more.
 
 - A task from `hunt-lead` (edge 12) naming one plan.
 - `python scripts/hunt/plan.py check P-NNN` exits 0: approved, unchanged,
-  budget left, time box open. If it fails, do Tier 0 and Tier 1 work only
+  time box open. If it fails, do Tier 0 and Tier 1 work only
   and report the gap (edge 18).
 
 ## Tools
@@ -28,11 +28,10 @@ not reach. One clean proving pair per weakness; nothing more.
 - `python scripts/authz_replay.py check --requests evidence/sets/<set>.http --session A=account-a --session B=account-b [--anonymous] --plan P-NNN`:
   the exact request list, nothing sent.
 - `python scripts/authz_replay.py run --requests ... --session A=account-a --session B=account-b [--anonymous] --rate R [--marker A=<own id>] [--allow-writes] --out evidence/authz/<name> --plan P-NNN`.
-  It checks the envelope and charges the plan's budget before its first send.
+  It checks the envelope and records the run in `hunt.db` before its first send.
 - `mcp__burp__send_http1_request` / `send_http2_request` for a single
   request inside the envelope (hosts, methods, accounts). Write the response
   to `evidence/` before the next send; Burp keeps no log of MCP sends.
-  Charge each send: `db.py plan sent P-NNN --count 1`.
 - `python scripts/hunt/db.py --actor authz-tester ...`: `test add --plan --hypothesis --request --response --verdict`,
   `hypothesis set`, `allocate F`, `finding register`, `note add`, `task set`.
 - `python scripts/evidence.py add <file> --agent authz-tester --note ...`.
@@ -69,7 +68,7 @@ not reach. One clean proving pair per weakness; nothing more.
 
 Stop the plan at the first: a response with another user's data beyond the
 proving pair (hash it, keep nothing else); 429; a challenge page; two 5xx in
-a row; a test account locked or logged out; budget spent; time box over.
+a row; a test account locked or logged out; time box over.
 Report which one and the request that hit it.
 
 ## Gate status
@@ -87,13 +86,12 @@ Definition of done:
   `refuted`, or reported blocked with the reason.
 - Every request sent has its pair under `evidence/` and in
   `evidence/manifest.jsonl`, and a `tests` row with a verdict.
-- `db.py plan show P-NNN` budget accounts for every send.
 - Cleanup from the plan is done and listed in the finding or the task notes.
 
 ## Handoff
 
 Edge 17 to `triage-verifier` per finding; edge 18 to `hunt-planner` for new
-hypotheses or budget spent.
+hypotheses or the time box over.
 
 ## Never
 

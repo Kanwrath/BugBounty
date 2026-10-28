@@ -26,7 +26,7 @@ flowchart TD
   HP -- plan pending --> LEAD -- approval card --> OP
   OP -- db.py plan approve --> LEAD
   LEAD --> AZ[authz-tester] & AU[auth-tester] & LG[logic-tester] & IJ[injection-tester] & CL[client-tester]
-  AZ & AU & LG & IJ & CL -- new hypothesis, budget spent --> HP
+  AZ & AU & LG & IJ & CL -- new hypothesis, time box over --> HP
   AZ & AU & LG & IJ & CL -- findings/*.json --> TV[triage-verifier]
   TV -- CONFIRMED --> RD[report-drafter]
   TV -- PLAUSIBLE, REFUTED, duplicate --> LEAD
@@ -57,7 +57,7 @@ flowchart TD
 | 15 | hunt-lead → injection-tester | approved plan with `injection_probe` or `ssrf_oob` classes | `plans/P-NNN.yaml`, `oob_tokens` rows | 2 |
 | 16 | hunt-lead → client-tester | approved plan with `xss_marker`, `cors_origin`, or `open_redirect` classes | `plans/P-NNN.yaml`, jsmap notes | 1 |
 | 17 | authz-tester, auth-tester, logic-tester, injection-tester, client-tester → triage-verifier | a candidate with a saved request pair | `findings/F-*.json` registered (`db.py finding register`), `tests` rows | 1 |
-| 18 | authz-tester, auth-tester, logic-tester, injection-tester, client-tester → hunt-planner | a new hypothesis, budget spent, or work outside the envelope | `hypotheses` row, notes topic `plan-gap` | 0 |
+| 18 | authz-tester, auth-tester, logic-tester, injection-tester, client-tester → hunt-planner | a new hypothesis, the time box over, or work outside the envelope | `hypotheses` row, notes topic `plan-gap` | 0 |
 | 19 | logic-tester → hunt-lead | a race or timing proof that needs scripted traffic | `plans/P-NNN.yaml` with `notes: operator-run`, timed request pair | none |
 | 20 | triage-verifier → report-drafter | verdict CONFIRMED | `verifications/F-*.json`, `verification_status: confirmed` | 0 |
 | 21 | triage-verifier → hunt-lead | verdict PLAUSIBLE or REFUTED, or a duplicate | `verifications/F-*.json`, finding `status` | 0 |

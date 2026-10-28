@@ -87,14 +87,14 @@ A plan covers a command when the plan is `approved` and its file still
 hashes to the approved SHA-256, and every target host, the method (writes
 only if the envelope lists a write method; `DELETE` never), every non-Tier-0
 program (`burp_send` for a Burp send), every `authz_replay --session`
-account, the rate, the cost against the remaining `max_requests`, and the
-time box fall inside the envelope. `--plan P-NNN` in a command pins it to
-that plan only. On cover the gate charges the cost to the plan's
-`requests_sent` and logs `"reason": "plan envelope", "plan": id, "cost": n`.
+account, the rate, and the time box (required) fall inside the envelope.
+`--plan P-NNN` in a command pins it to that plan only. On cover the gate
+logs `"reason": "plan envelope", "plan": id`. It only reads `hunt.db`;
+there is no request budget to charge.
 
 A standing approval (`scope.yaml` `autonomy.standing_approvals`) is an
 operator-written class that needs no plan: read methods only, in-scope hosts,
-a rate at or under the cap, no budget, no time box. It is logged as
+a rate at or under the cap, no time box. It is logged as
 `"reason": "standing approval", "standing": name`.
 
 Hard stops, out-of-scope targets, `roe.prohibited`, tiers not allowed,
@@ -168,10 +168,9 @@ to the file) is program `authz_replay`, Tier 2 in `tiers.json`.
 - `--plan P-NNN` (both commands): the script refuses unless the plan is
   approved in `hunt.db`, its file is unchanged, and the envelope covers the
   run (`authz_replay` in tools, hosts, methods, accounts, anonymous, rate,
-  remaining budget, time box). `run` charges `requests × sessions` to the
-  plan's `requests_sent` in the same transaction as a budget re-check, before
-  the first send, and records the plan id in `results.json` and
-  `summary.md`. The gate does not yet act on `--plan` (see "Plans and
+  time box). `run` re-checks the approval and records the run as a
+  `hunt.db` event before the first send, and records the plan id in
+  `results.json` and `summary.md`. The gate does not yet act on `--plan` (see "Plans and
   standing approvals").
 
 The script repeats the scope, window, tier, and rate checks before it sends

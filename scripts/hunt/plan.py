@@ -8,7 +8,7 @@
   dry-run    fill every dry_run entry that names a request set from the set itself
   card       the approval card: exactly what will leave the machine, for the operator
   diff       envelope differences between two plan files
-  check      is this plan id approved, unchanged, and within budget (hunt.db)
+  check      is this plan id approved and unchanged (hunt.db)
 
 A plan can only narrow scope.yaml. validate refuses a plan that names a host
 outside in_scope, an account not in credentials[], a rate over
@@ -210,10 +210,6 @@ def scope_problems(data: dict[str, Any], scope, raw: dict[str, Any], tiers: dict
             for h in entry.get("hosts") or []:
                 if not envelope_covers(env.get("hosts") or [], str(h)):
                     problems.append(f"{label}: host {h} is outside the envelope hosts")
-        total += int(entry.get("requests", 0)) * int(entry.get("sessions", sessions_default or 1))
-    budget = env.get("max_requests")
-    if isinstance(budget, int) and total > budget:
-        problems.append(f"dry run totals {total} request(s) across sessions, over max_requests {budget}")
     return problems
 
 
@@ -294,7 +290,7 @@ def card(path: Path, engagement_dir: str | None) -> str:
         f"  hosts     {', '.join(env.get('hosts') or [])}",
         f"  methods   {', '.join(env.get('methods') or [])}",
         f"  accounts  {', '.join(env.get('accounts') or []) or '(none)'}" + ("  + anonymous" if env.get("anonymous") else ""),
-        f"  rate      {env.get('max_rate_per_second')}/s   budget {env.get('max_requests')} requests   time box {env.get('time_box_minutes') or '-'} min",
+        f"  rate      {env.get('max_rate_per_second')}/s   time box {env.get('time_box_minutes') or '-'} min",
         f"  payloads  {', '.join(env.get('payload_classes') or [])}",
         f"  tools     {', '.join(env.get('tools') or [])}" + ("   callbacks to roe.oob_domains" if env.get("oob") else ""),
         "",
@@ -351,7 +347,6 @@ def new_plan(args: argparse.Namespace, engagement_dir: str | None) -> Path:
             "accounts": [a.strip() for a in (args.accounts or "").split(",") if a.strip()],
             "anonymous": bool(args.anonymous),
             "max_rate_per_second": args.rate,
-            "max_requests": args.budget,
             "payload_classes": [c.strip() for c in args.classes.split(",") if c.strip()],
             "tools": [t.strip() for t in args.tools.split(",") if t.strip()],
             "oob": bool(args.oob),
@@ -396,7 +391,6 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--accounts", default="")
     s.add_argument("--anonymous", action="store_true")
     s.add_argument("--rate", type=float, required=True)
-    s.add_argument("--budget", type=int, required=True)
     s.add_argument("--classes", required=True, help="comma-separated payload classes")
     s.add_argument("--tools", required=True, help="comma-separated program names")
     s.add_argument("--oob", action="store_true")

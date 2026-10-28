@@ -52,10 +52,10 @@ envelope:
   accounts: [account-a]
   anonymous: false
   max_rate_per_second: 50
-  max_requests: {budget}
   payload_classes: [logic_sequence]
   tools: [flow]
   oob: false
+  time_box_minutes: 120
 """
 
 
@@ -224,18 +224,19 @@ class TestPlan(FlowBase):
         super().setUp()
         path = self.eng.path / "plans" / "P-001.yaml"
         path.parent.mkdir()
-        path.write_text(PLAN.format(budget=4), encoding="utf-8")
+        path.write_text(PLAN, encoding="utf-8")
         self.eng.db("plan", "register", str(path))
         self.eng.db("plan", "approve", "P-001", "--by", "operator-x")
 
-    def test_run_charges_budget_and_records_tests(self) -> None:
+    def test_run_records_the_run_and_tests(self) -> None:
         rc, r = self.flow("run", "--allow-writes", "--plan", "P-001")
         self.assertEqual(rc, 0, r)
-        self.assertEqual(self.eng.query("SELECT requests_sent FROM plans WHERE id = 'P-001'"), [{"requests_sent": 3}])
+        self.assertEqual(len(self.eng.query("SELECT * FROM events WHERE event = 'flow run: 3 request(s) under the plan'")), 1)
         self.assertEqual(len(self.eng.query("SELECT * FROM tests WHERE plan_id = 'P-001'")), 3)
+        self.eng.db("plan", "revoke", "P-001", "--by", "operator-x")
         rc, err = self.flow("run", "--allow-writes", "--plan", "P-001")
         self.assertEqual(rc, 2)
-        self.assertIn("over the budget left", err)
+        self.assertIn("not approved", err)
         self.assertEqual(len(Cart.seen), 3)
 
     def test_envelope_refuses_other_account(self) -> None:

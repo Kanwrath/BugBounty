@@ -82,7 +82,7 @@ class PlanBase(unittest.TestCase):
 
     def new(self, **over: str) -> Path:
         args = {"--title": "Orders authorization", "--hypotheses": "H-001", "--hosts": "api.shop.test",
-                "--methods": "GET,HEAD", "--accounts": "account-a,account-b", "--rate": "2", "--budget": "40",
+                "--methods": "GET,HEAD", "--accounts": "account-a,account-b", "--rate": "2",
                 "--classes": "authz_replay", "--tools": "authz_replay,burp_send", "--sets": "evidence/sets/orders.http"}
         args.update(over)
         flat = [x for kv in args.items() for x in kv]
@@ -212,12 +212,12 @@ class TestRefusals(PlanBase):
         self.assertTrue(any("outside the envelope hosts" in p for p in probs))
         self.assertTrue(any("sha256 mismatch" in p for p in probs))
 
-    def test_budget_and_hypothesis_state(self) -> None:
+    def test_time_box_required_and_hypothesis_state(self) -> None:
         path, data = self.filled()
-        data["envelope"]["max_requests"] = 5
+        box = data["envelope"].pop("time_box_minutes")
         self.write(path, data)
-        self.assertTrue(any("over max_requests 5" in p for p in self.problems(path)))
-        data["envelope"]["max_requests"] = 50
+        self.assertTrue(any("time_box_minutes" in p for p in self.problems(path)))
+        data["envelope"]["time_box_minutes"] = box
         data["hypotheses"] = ["H-009"]
         self.write(path, data)
         self.assertTrue(any("H-009 is not in hunt.db" in p for p in self.problems(path)))

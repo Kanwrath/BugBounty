@@ -126,8 +126,8 @@ mechanical form of the hunting objective: no plan, no Tier 2.
 - A plan is `plans/P-NNN.yaml` in the engagement directory, written by
   `hunt-planner`, validated against `conventions/plan.schema.json`, and
   registered with `python scripts/hunt/db.py plan register <path>`. It names
-  the hypotheses, the hosts, the accounts, the methods, the rate, the request
-  budget, the payload classes, the tools, the stop conditions, the time box,
+  the hypotheses, the hosts, the accounts, the methods, the rate, the
+  payload classes, the tools, the stop conditions, the time box (required),
   and the exact dry-run output of every request set it will send.
 - Only the operator approves, and only at the CLI:
   `python scripts/hunt/db.py plan approve P-NNN --by <name>`. Approval in
@@ -139,15 +139,12 @@ mechanical form of the hunting objective: no plan, no Tier 2.
   permission mode. Until then it is asked in Manual and plan modes and denied
   elsewhere, like a command outside the envelope or with no plan. Never run
   `db.py plan approve`, `deny`, or `revoke`; those are the operator's.
-- Until the gate charges the budget itself, a Burp send under a plan is
-  charged by the sender: `python scripts/hunt/db.py plan sent P-NNN --count 1`.
-  `authz_replay.py` and `flow.py` charge their own sends.
 - A plan can only narrow what scope allows. It never adds a host, an
   account, a method, a rate, or a callback domain that `scope.yaml` does not
   already permit. The gate re-checks scope on every command regardless of the
   plan. Hard stops and `roe.prohibited` are never affected by a plan.
-- Every request sent under a plan counts against its `max_requests`. When the
-  budget is spent the plan is done; ask `hunt-lead` for a new one.
+- A plan has no request budget; it ends when its time box closes or the
+  operator revokes it. Then ask `hunt-lead` for a new one.
 - State lives in `hunt.db` and is read and written only through
   `scripts/hunt/db.py`. `state.json`, `timeline.md`, and
   `findings/index.json` are exports of it; never edit them by hand.
