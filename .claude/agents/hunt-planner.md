@@ -60,20 +60,26 @@ Score = expected payout × likelihood ÷ cost − dedupe penalty.
    `# @owner` lines (authorization) or a flow under `evidence/flows/` with
    `# @capture` lines. Only routes from `endpoints`; only accounts in
    `credentials[]`; the smallest set that proves the hypothesis.
-2. `plan.py new --title ... --hypotheses H-... --hosts <exact hosts> --methods GET,HEAD --accounts account-a,account-b [--anonymous] --rate R --classes <payload class> --tools <program names> [--oob] --time-box M --sets <set>`.
+2. `plan.py new --title ... --hypotheses H-... --hosts <exact hosts> --methods GET,HEAD --accounts account-a,account-b [--anonymous] --rate R --classes <payload class> --tools <program names> [--oob] --time-box M --loop TOOL:REQUESTS_PER_RUN:RUNS:MIN_GAP_SECONDS --sets <set>`.
    Hosts are exact, never wildcards. `--rate` at or under
    `roe.max_requests_per_second`, and under what `probe.py` measured when a
    probe ran. Writes (`POST`, `PUT`, `PATCH`) only when
    `autonomy.write_request_tier` is 2 and only to the operator's own
    objects; `DELETE` never. `tools` names the programs the testers will run
    (`authz_replay`, `flow`, `burp_send`, `curl`, `interactsh-client`).
+   Give every tool a `--loop`: requests one run sends (an `authz_replay`
+   set's requests times its sessions), how many runs, and the minimum gap
+   between runs. The card shows them to the operator and the gate refuses a
+   bigger or sooner run; a tool without one gets a single one-request run.
 3. `plan.py dry-run plans/P-NNN.yaml` fills every `dry_run` entry from the
    set itself. Fill `stop_conditions` (another user's data, 429, challenge,
    repeated 5xx, account locked) and `cleanup` (what the tester resets in
    the operator's accounts, or "read-only, nothing to delete").
 4. `plan.py validate` must print no problems. It refuses hosts out of scope,
    unknown accounts, rates over the cap, writes without the write tier,
-   callbacks outside `roe.oob_domains`, and scanners the policy prohibits.
+   callbacks outside `roe.oob_domains`, scanners the policy prohibits, and
+   loops that are missing, do not fit the time box, or are smaller than
+   the dry run.
    Fix the plan; never argue with the validator.
 5. `db.py plan register plans/P-NNN.yaml --hypotheses H-... --task T-...`,
    then `db.py hypothesis set H-... --status planned`.

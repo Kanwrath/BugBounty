@@ -98,6 +98,19 @@ abbreviated `--session` and `--anonymous` are checked too; and a command
 naming two plans is not covered. A plan that does not cover a pinned
 command adds `plan P-NNN does not cover this command: ...` to the prompt.
 
+Every tool a covered command runs needs a loop in the envelope (gate edit
+1.4e): `tool`, `requests_per_run`, `runs`, `min_gap_seconds`. The gate
+counts one run's requests where it can (`authz_replay`: set requests times
+sessions; `flow`: set requests; `curl`: URLs, with URL globbing refused
+unless `--globoff`; a Burp send: 1) and refuses a run over the loop. It
+refuses two runs of a tool in one command and any run under `xargs`,
+`parallel`, `watch`, or a shell loop. With a gap set, it reads the last
+covered run of that tool under that plan from `approvals.log` (cover
+records carry `"loops": [tools]`) and refuses a sooner one. `runs` is shown
+on the card, not counted; the time box bounds it, and `plan.py validate`
+refuses runs that cannot fit it at the gap. Scanners with wordlists are not
+sized; their gap, rate, tools, and time box still apply.
+
 A standing approval (`scope.yaml` `autonomy.standing_approvals`) is an
 operator-written class that needs no plan: read methods only, in-scope hosts,
 a rate at or under both its own `max_rate_per_second` and the scope cap, no

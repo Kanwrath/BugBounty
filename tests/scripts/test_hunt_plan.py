@@ -83,7 +83,8 @@ class PlanBase(unittest.TestCase):
     def new(self, **over: str) -> Path:
         args = {"--title": "Orders authorization", "--hypotheses": "H-001", "--hosts": "api.shop.test",
                 "--methods": "GET,HEAD", "--accounts": "account-a,account-b", "--rate": "2",
-                "--classes": "authz_replay", "--tools": "authz_replay,burp_send", "--sets": "evidence/sets/orders.http"}
+                "--classes": "authz_replay", "--tools": "authz_replay,burp_send", "--sets": "evidence/sets/orders.http",
+                "--loop": "authz_replay:6:3:600"}
         args.update(over)
         flat = [x for kv in args.items() for x in kv]
         _, out, _ = run(PLAN, self.eng, "--json", "new", *flat, "--anonymous")
@@ -118,6 +119,9 @@ class TestLifecycle(PlanBase):
         _, out, _ = run(PLAN, self.eng, "card", str(path))
         self.assertIn("WILL SEND", out)
         self.assertIn("total 6 request(s)", out)
+        self.assertIn("LOOPS", out)
+        self.assertIn("authz_replay  6 request(s)/run x 3 run(s), at least 600 s (10 min) apart = up to 18 request(s)", out)
+        self.assertIn("burp_send     1 request(s)/run x 1 run(s), no minimum gap = up to 1 request(s)", out)
         self.assertIn("approve with", out)
         run(DB, self.eng, "plan", "register", str(path))
         rc, out, _ = run(PLAN, self.eng, "check", "P-001", expect=1)
@@ -225,6 +229,30 @@ class TestRefusals(PlanBase):
         data["hypotheses"] = ["H-001"]
         self.write(path, data)
         self.assertTrue(any("already refuted" in p for p in self.problems(path)))
+
+    def test_loops(self) -> None:
+        """Gate edit 1.4e: loops are required, one per envelope tool and none for another tool; the declared runs
+        must fit the time box at the declared gap; a request-set loop must hold the dry run's requests per run."""
+        path, data = self.filled()
+        self.assertEqual(self.problems(path), [])
+        loops = data["envelope"].pop("loops")
+        self.write(path, data)
+        self.assertTrue(any(p.startswith("schema:") and "loops" in p for p in self.problems(path)))
+        data["envelope"]["loops"] = loops
+        data["envelope"]["tools"] = ["authz_replay", "burp_send", "curl"]
+        data["envelope"]["loops"] = loops + [{"tool": "nuclei", "requests_per_run": 1, "runs": 1, "min_gap_seconds": 0}]
+        self.write(path, data)
+        probs = self.problems(path)
+        self.assertTrue(any("tool curl has no loop" in p for p in probs), probs)
+        self.assertTrue(any("loop nuclei is not in envelope tools" in p for p in probs), probs)
+        data["envelope"]["tools"] = ["authz_replay", "burp_send"]
+        data["envelope"]["loops"] = [{**loops[0], "runs": 20}, loops[1]]
+        self.write(path, data)
+        self.assertTrue(any("20 runs at least 600 s apart do not fit" in p for p in self.problems(path)))
+        data["envelope"]["loops"] = [{**loops[0], "requests_per_run": 5}, loops[1]]
+        self.write(path, data)
+        self.assertTrue(any("6 request(s) per run is over loop authz_replay's requests_per_run 5" in p
+                            for p in self.problems(path)))
 
     def test_wrong_engagement_and_filename(self) -> None:
         path, data = self.filled()

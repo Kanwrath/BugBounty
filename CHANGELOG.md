@@ -186,6 +186,17 @@ All notable changes to this project are documented here. The format follows
   -c`, `sed`, a PowerShell .NET call) in a command that mentions either is
   denied in every permission mode and logged as `protected file`
   (`TestProtectedFiles`).
+- Plans declare loops (gate edit 1.4e): `envelope.loops` in
+  `conventions/plan.schema.json`, required, one per tool, with
+  `requests_per_run`, `runs`, and `min_gap_seconds`; `plan.py new --loop`,
+  a LOOPS section on the card, and validate checks (a loop per tool, runs
+  that fit the time box, a request-set loop at least the dry run). The gate
+  refuses a run over its requests per run (`authz_replay`, `flow`, `curl`,
+  Burp), two runs in one command or under `xargs`, and a run sooner than
+  the gap after the last covered run under the plan in `approvals.log`.
+  Request-set notes now record the program that read them. Plans written
+  before this have no loops and cover nothing until re-planned
+  (`TestPlanEnvelope` cases 19 to 23, `test_hunt_plan` `test_loops`).
 - Plans have no request budget: `max_requests`, `requests_sent`, and
   `db.py plan sent` are gone, so the gate's envelope step will only read
   `hunt.db` and an agent has no counter to refund. A plan is bounded by its

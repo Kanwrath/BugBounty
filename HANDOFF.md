@@ -25,8 +25,8 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 186 run: OK; TestShim skips where sh is not on PATH
-python -m unittest discover -s tests/scripts    # 147 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
+python -m unittest discover -s tests/hooks      # 191 run: OK; TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/scripts    # 148 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 has no pending gate changes left
 ```
@@ -137,7 +137,7 @@ front. One commit each:
 | 1.4b | Burp sends (`burp_send`): test 12, and a new case 17 for the real method | **Done** |
 | 1.4c | Standing approvals: test 14, and a new case 18 for the stricter rules | **Done** |
 | 1.4d | Deny agent writes (`Write`, `Edit`, shell redirects, `sqlite3`) to `approvals.log` and `hunt.db`, so 1.4e can trust the log: `TestProtectedFiles` | **Done** |
-| 1.4e | `loops` in the plan schema (per activity: requests per run, runs, minimum gap), a volume line on `plan.py card`, and two gate checks: a command over the declared requests per run, or a covered command sooner than the declared gap after the last one under that plan (from `approvals.log`), is not covered | Spec and tests to write first |
+| 1.4e | `loops` in the plan schema (per activity: requests per run, runs, minimum gap), a volume line on `plan.py card`, and two gate checks: a command over the declared requests per run, or a covered command sooner than the declared gap after the last one under that plan (from `approvals.log`), is not covered: `TestPlanEnvelope` 19-23 | **Done** |
 
 Without the budget the gate only reads `hunt.db`. Before the first send,
 `authz_replay run --plan` and `flow.py run --plan` call
@@ -145,7 +145,7 @@ Without the budget the gate only reads `hunt.db`. Before the first send,
 still approved and records the run as an event; nothing is counted. An
 existing `hunt.db` keeps an unused `requests_sent` column (no destructive
 migration). Scanners with wordlists are not sized by 1.4e; they stay bounded
-by tools, rate, and time box.
+by their loop's gap, tools, rate, and time box.
 
 **1.4a as built** (`plan_envelope()` and its helpers, just above
 `decide_command()`; the call sits before the lab-autonomous check). It is
@@ -209,6 +209,34 @@ by removing them one at a time). Known gaps: deleting or moving the
 whole engagement directory; a script file that writes them without
 naming them on the command line (a renamed copy of `db.py`); and a glob
 such as `rm build/*` is refused too, since `*` matches the names.
+
+**1.4e as built** (`_loop_problems()` and helpers just above
+`plan_envelope()`, called once a plan's envelope covers the command).
+`envelope.loops` is required by the schema, so a plan written before
+1.4e covers nothing until re-planned. Every non-Tier-0 program the command
+runs (or `burp_send`) needs a loop; requests per run are counted for
+`authz_replay` (set requests times `--session` and `--anonymous`, with
+argparse abbreviations), `flow` (set requests), `curl` (URLs; globbing
+refused without `--globoff`), and a Burp send (1); other tools are not
+sized. A command with two runs of one tool, or a repeater (`xargs`,
+`parallel`, `watch`, `for`, `while`, PowerShell `ForEach-Object` or a
+`1..N` range), is not covered. The gap is read from the last 4 MiB of
+`approvals.log`: the newest allow record with `reason` `plan envelope`,
+the same plan, and the tool in its `loops`. `runs` is not counted (the
+operator chose no request budget); `plan.py validate` refuses runs that
+cannot fit the time box at the gap, and a request-set loop smaller than
+the dry run. `targets_from_files()` notes now carry `program`. A pinned
+plan's refusal reason is shown; an unpinned `curl` run that a loop
+refuses just falls through to the ask. Each rule has a test that fails
+without it.
+
+**Found while building 1.4e, not fixed yet (next gate fix):** an option
+after a prefix word hides the real program. `xargs -n 1 nmap ...`,
+`timeout -s KILL 5 nmap ...`, and `nice -n 5 nmap ...` classify as program
+`-n` or `-s` at Tier 1, so in an engagement where Tier 1 is autonomous the
+wrapped Tier 2 command can be allowed with no plan. `_program_and_args()`
+skips `sudo` flags and a `timeout` duration but no other prefix options.
+Case 22 uses a plain `xargs` until this is fixed.
 
 ## Why the gate change is operator work
 

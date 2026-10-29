@@ -1360,12 +1360,15 @@ PLAN_SCOPE = RATE_SCOPE.replace("id: EX-RATE", "id: EX-PLAN").replace(
 
 ENVELOPE = {"hosts": ["api.bounty.test"], "methods": ["GET", "HEAD"], "accounts": ["account-a", "account-b"],
             "anonymous": True, "max_rate_per_second": 2, "payload_classes": ["authz_replay"],
-            "tools": ["authz_replay", "burp_send"], "oob": False, "time_box_minutes": 120}
+            "tools": ["authz_replay", "burp_send"], "oob": False, "time_box_minutes": 120,
+            "loops": [{"tool": "authz_replay", "requests_per_run": 6, "runs": 3, "min_gap_seconds": 0},
+                      {"tool": "burp_send", "requests_per_run": 1, "runs": 20, "min_gap_seconds": 0}]}
 
 
 class TestPlanEnvelope(GateTestBase):
-    """Phase 2d, specified in HANDOFF.md ("Gate change"). Gate edits 1.4a (Bash), 1.4b (Burp), and 1.4c
-    (standing approvals); cases 16 to 18 cover where the gate is stricter than the specification.
+    """Phase 2d, specified in HANDOFF.md ("Gate change"). Gate edits 1.4a (Bash), 1.4b (Burp), 1.4c
+    (standing approvals), and 1.4e (loops, cases 19 to 23); cases 16 to 18 cover where the gate is stricter
+    than the specification.
 
     Where: decide_command() in hooks/secagents_gate.py, after the Tier 2/3 checks for undeclared targets,
     missing literal target, test window, and shell variables have passed, and before the lab-autonomous
@@ -1590,6 +1593,62 @@ class TestPlanEnvelope(GateTestBase):
         self.assert_not_covered(self.replay().replace("--session B=account-b", "--sess C=account-c"))
         self.assert_not_covered(self.replay(plan="P-002", extra=" --anon"), contains="anonymous")
         self.assert_not_covered(self.replay(extra=" --plan P-002"), contains="more than one plan")
+
+    # Gate edit 1.4e: every tool a covered command runs needs a loop in the envelope (tool, requests_per_run, runs,
+    # min_gap_seconds). The gate checks requests per run where it can count them (authz_replay: set requests x
+    # sessions; flow: set requests; curl: URLs, globbing refused; a Burp send: 1), one run per tool per command and
+    # no repeater (xargs, parallel, watch), and the gap since the last covered run of that tool under that plan in
+    # approvals.log. runs is declared for the card; the time box bounds it. A covered record logs "loops": [tools].
+    def loop(self, tool: str, requests: int = 6, gap: int = 0) -> dict:
+        return {"tool": tool, "requests_per_run": requests, "runs": 3, "min_gap_seconds": gap}
+
+    def test_19_loop_requests_per_run(self) -> None:
+        """get.http is 2 requests x 2 sessions = 4: over a loop of 3, under it with one session. The cover record
+        names the loop."""
+        self.add_plan("P-002", loops=[self.loop("authz_replay", 3)])
+        self.assert_covered(self.replay(plan="P-002").replace(" --session B=account-b", ""), plan="P-002")
+        self.assert_not_covered(self.replay(plan="P-002"), contains="4 requests per run")
+        r, use_id = self.call(self.replay())
+        self.assertTrue(any(l.get("loops") == ["authz_replay"] for l in self.logged(use_id)), self.logged(use_id))
+
+    def test_20_loop_minimum_gap(self) -> None:
+        """A 600 s gap: the first run is covered, the next one is not until the last covered run is 600 s old.
+        Another plan's runs do not count."""
+        self.add_plan("P-002", loops=[self.loop("authz_replay", gap=600)])
+        self.assert_covered(self.replay(plan="P-002"), plan="P-002")
+        self.assert_not_covered(self.replay(plan="P-002"), contains="600 s between runs")
+        self.add_plan("P-003", loops=[self.loop("authz_replay", gap=600)])
+        self.assert_covered(self.replay(plan="P-003"), plan="P-003")
+        log = self.eng / "approvals.log"
+        old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=601)).isoformat(timespec="seconds")
+        lines = [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines() if l.strip()]
+        log.write_text("".join(json.dumps({**l, "ts": old} if l.get("plan") == "P-002" else l) + "\n" for l in lines),
+                       encoding="utf-8")
+        self.assert_covered(self.replay(plan="P-002"), plan="P-002")
+
+    def test_21_tool_without_a_loop(self) -> None:
+        """A plan whose loops do not name the tool covers nothing it runs."""
+        self.add_plan("P-002", loops=[self.loop("burp_send", 1)])
+        self.assert_not_covered(self.replay(plan="P-002"), contains="authz_replay has no loop")
+
+    def test_22_one_run_per_command(self) -> None:
+        """Two runs chained in one command, or a run under xargs, are not covered: each run is its own command."""
+        self.assert_covered(self.replay())
+        self.assert_not_covered(f"{self.replay()} && {self.replay()}", contains="2 runs of authz_replay")
+        self.assert_not_covered(f"echo 1 2 3 | xargs {self.replay()}", contains="repeats")
+
+    def test_23_burp_and_curl_loops(self) -> None:
+        """A Burp send is one request and keeps its loop's gap; curl counts its URLs and refuses URL globbing."""
+        self.add_plan("P-002", methods=["GET", "PUT", "POST"], tools=["burp_send", "curl"],
+                      loops=[self.loop("burp_send", 1, gap=600), self.loop("curl", 1)])
+        self.assert_covered("", plan="P-002", **self.burp("PUT"))
+        self.assert_not_covered("", **self.burp("PUT"))
+        post = f'curl -s -X POST -A "{UA}" https://api.bounty.test/v1/orders/1001'
+        self.assert_covered(post, plan="P-002")
+        # curl takes no --plan, so the unpinned reason is not shown; the mutation check ties these to their rules.
+        self.assert_not_covered(post + " https://api.bounty.test/v1/orders/1002")
+        self.assert_not_covered(post.replace("1001", "[1000-1009]"))
+        self.assert_covered(post.replace("1001", "[1000-1009]") + " --globoff", plan="P-002")
 
     def test_18_standing_approval_is_stricter_than_the_spec(self) -> None:
         """Gate edit 1.4c, beyond case 14: with empty tools a standing approval covers only tiers.json

@@ -159,8 +159,8 @@ Rules:
 
 ### 4.2 Gate envelope (Phase 2)
 
-**Status: Bash commands, Burp sends, and standing approvals implemented
-(gate edits 1.4a, 1.4b, 1.4c).** The specification is in
+**Status: Bash commands, Burp sends, standing approvals, and loops
+implemented (gate edits 1.4a to 1.4e).** The specification is in
 `HANDOFF.md` ("Gate change", "Gate edit 1.4: order"); the tests are in
 `tests/hooks/test_gate.py` `TestPlanEnvelope`. `scripts/authz_replay.py --plan` and
 `flow.py --plan` enforce their side too (plan approved, unchanged,
@@ -175,7 +175,12 @@ envelope, or with no plan, the gate behaves as today: ask in Manual and plan
 modes, deny elsewhere. Hard stops, out-of-scope targets, and
 `roe.prohibited` are never affected by a plan. There is no request budget:
 a plan is bounded by its envelope and its time box, and repeated work is
-declared as loops in the plan (`HANDOFF.md`, gate edit 1.4e).
+declared as loops in the plan: per tool, requests per run, runs, and a
+minimum gap, shown on the approval card. The gate refuses a run over its
+requests per run where it can count them (`authz_replay`, `flow`, `curl`,
+Burp), two runs in one command or under a repeater, and a run sooner than
+the gap after the last covered run of that tool under the plan, read from
+`approvals.log`, which only the gate writes (gate edit 1.4d).
 
 *Decision 1:* allow in-envelope Tier 2 in **every** permission mode
 (recommended; it is what makes auto mode usable), or only in Manual and plan
@@ -342,7 +347,7 @@ marked expected-failure with a description.
 | Plan names an out-of-scope host | `plan register` rejects it; the gate re-checks every target against `scope.yaml` on every command regardless of plan |
 | Plan edited after approval | SHA-256 recorded at approval; `plan check` fails on mismatch; gate falls back to ask or deny |
 | Plan approved in chat, not at the CLI | Only `db.py plan approve` writes the approval row; the gate reads the database, not the transcript |
-| An agent runs `db.py plan approve` itself | Prompts forbid it; gate change 10 denies it in every mode. A direct `sqlite3` write to `hunt.db` or interpreter code is not caught by the gate (known limit, section 11) |
+| An agent runs `db.py plan approve` itself | Prompts forbid it; gate change 10 denies it in every mode. A direct write to `hunt.db` or `approvals.log` (`sqlite3`, a redirect, interpreter code naming it) is denied in every mode (gate edit 1.4d) |
 | Replay beyond what the operator saw | required time box; declared loops with per-run volume and frequency checked by the gate (gate edit 1.4e); anything beyond means ask or deny |
 | Writes under a read-only plan | Methods are part of the envelope; `authz_replay.py` refuses writes without `--allow-writes`, and the gate checks the request set |
 | Rate above the cap | Schema caps the plan rate at `roe.max_requests_per_second`; rate flags still checked per command |

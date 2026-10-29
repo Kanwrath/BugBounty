@@ -890,7 +890,7 @@ def targets_from_files(command: str, tiers: dict[str, Any], cwd: str | None) -> 
                 errors.append(f"{prog} {name} {err}")
             else:
                 targets += found
-                notes.append(note)  # type: ignore[arg-type]
+                notes.append({**note, "program": prog})  # type: ignore[dict-item]
     return targets, notes, errors
 
 
@@ -1560,11 +1560,129 @@ def _plan_problems(plan: dict[str, Any], command: str, tiers: dict[str, Any], cl
     return problems
 
 
+# Loops (gate edit 1.4e): how each tool repeats under a plan.
+REPEATERS = {"xargs", "parallel", "watch", "foreach-object", "%", "foreach", "for", "while", "until", "rush"}
+COUNTED_TOOLS = {"authz_replay", "flow", "curl"}  # and burp_send: one request per send
+LOG_TAIL_BYTES = 4 * 1024 * 1024
+
+
+def _runs(command: str) -> tuple[list[tuple[str, list[str], str]], bool]:
+    """(program, args, segment) for every segment, inside bash -c too, and whether a repeater wraps any of them."""
+    runs: list[tuple[str, list[str], str]] = []
+    repeats = False
+    for seg in split_segments(strip_heredocs(command)):
+        toks = tokenize(seg)
+        while toks and ENV_ASSIGN.match(toks[0]):
+            toks.pop(0)
+        for tok in toks:
+            word = strip_ext(tok.replace("\\", "/").split("/")[-1])
+            if word in REPEATERS or re.fullmatch(r"\d+\.\.\d+", tok):
+                repeats = True
+            if word not in PREFIX_WORDS and word not in REPEATERS:
+                break
+        prog, args = _program_and_args(seg)
+        inner = _inner_shell_command(prog, args)
+        if inner:
+            more, rep = _runs(inner)
+            runs += more
+            repeats = repeats or rep
+            continue
+        if prog:
+            runs.append((prog, args, seg))
+    return runs, repeats
+
+
+def _run_size(prog: str, args: list[str], seg: str, target_files: list[dict[str, Any]]) -> tuple[int | None, str]:
+    """(requests one run sends, "") where the gate can count them, (None, why) where it cannot."""
+    sets = sum(int(n.get("entries", 0)) for n in target_files if n.get("kind") == "request_set" and n.get("program") == prog)
+    if prog == "flow":
+        return sets, ""
+    if prog == "authz_replay":
+        clean = [a.strip("'\"") for a in args]
+        sessions = sum(1 for i in range(len(clean)) if _option_value(clean, i, "--session") is not None)
+        sessions += any(_option_value(clean, i, "--anonymous") is not None for i in range(len(clean)))
+        return sets * max(1, sessions), ""
+    urls = [a for a in (a.strip("'\"") for a in args) if re.match(r"^https?://", a, re.I)]
+    if any(c in u for u in urls for c in "[]{}") and not any(a in ("-g", "--globoff") for a in args):
+        return None, "curl URL globbing cannot be counted; write each URL or add --globoff"
+    return len(urls), ""
+
+
+def _last_run(log_path: Path, plan_id: str, tool: str) -> dt.datetime | None:
+    """When approvals.log last recorded a covered run of tool under plan_id (only the gate writes that log)."""
+    try:
+        with log_path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - LOG_TAIL_BYTES))
+            lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(rec, dict) and rec.get("decision") == "allow" and rec.get("reason") == "plan envelope"
+                and rec.get("plan") == plan_id and tool in (rec.get("loops") or [])):
+            try:
+                ts = dt.datetime.fromisoformat(str(rec.get("ts")))
+            except ValueError:
+                continue
+            return ts if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)
+    return None
+
+
+def _loop_problems(plan: dict[str, Any], command: str, tiers: dict[str, Any], target_files: list[dict[str, Any]],
+                   burp_method: str | None, log_path: Path) -> tuple[list[str], list[str]]:
+    """(why the plan's loops do not cover this run, the loop tools it runs)."""
+    loops = {str(lp.get("tool")): lp for lp in plan["envelope"].get("loops") or [] if isinstance(lp, dict)}
+    tier0 = {strip_ext(p) for p in tiers.get("tier0_programs", [])}
+    problems: list[str] = []
+    if burp_method:
+        runs: list[tuple[str, list[str], str]] = [("burp_send", [], "")]
+    else:
+        runs, repeats = _runs(command)
+        runs = [r for r in runs if r[0] not in tier0]
+        if repeats:
+            problems.append("the command repeats itself (xargs, parallel, watch, a shell loop); run each loop run "
+                            "as its own command")
+    seen: dict[str, int] = {}
+    for prog, _a, _s in runs:
+        seen[prog] = seen.get(prog, 0) + 1
+    for prog, count in seen.items():
+        if count > 1:
+            problems.append(f"{count} runs of {prog} in one command; run each as its own command")
+    now = dt.datetime.now(dt.timezone.utc)
+    for prog, args, seg in runs:
+        lp = loops.get(prog)
+        if lp is None:
+            problems.append(f"{prog} has no loop in the plan")
+            continue
+        limit, gap = lp.get("requests_per_run"), lp.get("min_gap_seconds")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 \
+                or isinstance(gap, bool) or not isinstance(gap, int) or gap < 0:
+            problems.append(f"the {prog} loop is not readable")
+            continue
+        if prog == "burp_send" or prog in COUNTED_TOOLS:
+            size, why = (1, "") if prog == "burp_send" else _run_size(prog, args, seg, target_files)
+            if size is None:
+                problems.append(why)
+            elif size > limit:
+                problems.append(f"{prog}: {size} requests per run is over its loop's {limit}")
+        if gap:
+            last = _last_run(log_path, plan["id"], prog)
+            if last is not None and (now - last).total_seconds() < gap:
+                problems.append(f"{prog} last ran under {plan['id']} {int((now - last).total_seconds())} s ago; "
+                                f"its loop needs {gap} s between runs")
+    return problems, sorted(seen)
+
+
 def plan_envelope(command: str, tiers: dict[str, Any], scope: Scope, cls: dict[str, Any],
                   targets: list[dict[str, str]], classified: dict[str, str], inside: list[str],
                   target_files: list[dict[str, Any]], file_writes: int,
-                  burp_method: str | None = None) -> tuple[str | None, str]:
-    """(plan id, "") when an approved plan covers this Tier 2 command or Burp send, else (None, why).
+                  burp_method: str | None = None) -> tuple[str | None, str, list[str]]:
+    """(plan id, "", loop tools run) when an approved plan covers this Tier 2 command or Burp send, else
+    (None, why, []).
 
     why is empty unless the command pins a plan with --plan P-NNN, which
     restricts the match to that plan; a pinned plan that does not cover the
@@ -1572,25 +1690,29 @@ def plan_envelope(command: str, tiers: dict[str, Any], scope: Scope, cls: dict[s
     """
     pins = sorted(set(PLAN_PIN_RE.findall(command)))
     if len(pins) > 1:
-        return None, f"the command names more than one plan ({', '.join(pins)}); none covers it"
+        return None, f"the command names more than one plan ({', '.join(pins)}); none covers it", []
     pin = pins[0] if pins else None
     programs = set(cls["programs"])
     if programs & set(GATED_SCRIPTS) and not pin:
-        return None, ""  # the repository's gated scripts are covered only under --plan, and check it themselves
+        return None, "", []  # the repository's gated scripts are covered only under --plan, and check it themselves
     if not inside:
-        return None, f"plan {pin} does not cover this command: no in-scope target" if pin else ""
+        return None, f"plan {pin} does not cover this command: no in-scope target" if pin else "", []
     if programs & SESSION_PROGRAMS and not any(n.get("kind") == "request_set" for n in target_files):
-        return None, f"plan {pin} does not cover this command: no request set was read" if pin else ""
+        return None, f"plan {pin} does not cover this command: no request set was read" if pin else "", []
     plans, refused = _approved_plans(scope, pin)
     for plan in plans:
         problems = _plan_problems(plan, command, tiers, cls, targets, classified, target_files, file_writes, burp_method)
+        loops: list[str] = []
         if not problems:
-            return plan["id"], ""
+            problems, loops = _loop_problems(plan, command, tiers, target_files, burp_method,
+                                             scope.path / "approvals.log")
+        if not problems:
+            return plan["id"], "", loops
         if pin:
-            return None, f"plan {pin} does not cover this command: " + "; ".join(problems[:6])
+            return None, f"plan {pin} does not cover this command: " + "; ".join(problems[:6]), []
     if pin:
-        return None, f"plan {pin} does not cover this command: {refused.get(pin, 'it is not approved')}"
-    return None, ""
+        return None, f"plan {pin} does not cover this command: {refused.get(pin, 'it is not approved')}", []
+    return None, "", []
 
 
 # Standing approvals (gate edit 1.4c): read methods only, no database, no time box.
@@ -1904,12 +2026,13 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
     burp_method = payload.get("burp_method")
     is_mcp = str(payload.get("tool_name", "Bash")).startswith("mcp__")
     if tier == 2 and not other_addresses and (burp_method or not is_mcp):
-        plan_id, plan_why = plan_envelope(command, tiers, scope, cls, targets, classified, inside, target_files,
-                                          file_writes, str(burp_method).upper() if burp_method else None)
+        plan_id, plan_why, loops = plan_envelope(command, tiers, scope, cls, targets, classified, inside,
+                                                 target_files, file_writes,
+                                                 str(burp_method).upper() if burp_method else None)
         if plan_id:
             reason = f"[secagents] Inside approved plan {plan_id}'s envelope ({scope.id}). Logged to approvals.log."
             return pre_response("allow", reason), {**base_log, "decision": "allow", "reason": "plan envelope",
-                                                   "plan": plan_id, "in_scope": inside}
+                                                   "plan": plan_id, "loops": loops, "in_scope": inside}
         if plan_why:
             reasons = f"{reasons}; {plan_why}"
         # A standing approval never covers a Burp send (those reaching Tier 2 are writes) or a command that

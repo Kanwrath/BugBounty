@@ -210,7 +210,52 @@ def scope_problems(data: dict[str, Any], scope, raw: dict[str, Any], tiers: dict
             for h in entry.get("hosts") or []:
                 if not envelope_covers(env.get("hosts") or [], str(h)):
                     problems.append(f"{label}: host {h} is outside the envelope hosts")
+    return problems + loop_problems(data)
+
+
+def loop_problems(data: dict[str, Any]) -> list[str]:
+    """One loop per envelope tool, none for another; runs fit the time box at the gap; a request-set loop holds
+    the dry run's requests per run (the gate would refuse a bigger run)."""
+    env = data.get("envelope") or {}
+    loops = [lp for lp in env.get("loops") or [] if isinstance(lp, dict)]
+    if not loops:
+        return []  # the schema reports a missing loops
+    problems: list[str] = []
+    tools = [str(t) for t in env.get("tools") or []]
+    named = [str(lp.get("tool")) for lp in loops]
+    for t in tools:
+        if named.count(t) == 0:
+            problems.append(f"tool {t} has no loop; declare requests_per_run, runs, and min_gap_seconds for it")
+        elif named.count(t) > 1:
+            problems.append(f"tool {t} has {named.count(t)} loops; declare one")
+    for t in sorted(set(named) - set(tools)):
+        problems.append(f"loop {t} is not in envelope tools")
+    box = env.get("time_box_minutes")
+    by_tool = {str(lp.get("tool")): lp for lp in loops}
+    for t, lp in by_tool.items():
+        gap, runs = lp.get("min_gap_seconds"), lp.get("runs")
+        if isinstance(box, int) and isinstance(gap, int) and gap > 0 and isinstance(runs, int):
+            fit = box * 60 // gap + 1
+            if runs > fit:
+                problems.append(f"loop {t}: {runs} runs at least {gap} s apart do not fit the {box}-minute time box "
+                                f"(at most {fit})")
+    tool = "authz_replay" if "authz_replay" in by_tool else "flow" if "flow" in by_tool else None
+    if tool:
+        limit = by_tool[tool].get("requests_per_run")
+        for i, entry in enumerate(data.get("dry_run") or []):
+            if not entry.get("file") or not isinstance(limit, int):
+                continue
+            n = int(entry.get("requests", 0)) * (int(entry.get("sessions", 1)) if tool == "authz_replay" else 1)
+            if n > limit:
+                problems.append(f"dry_run[{i}]: {n} request(s) per run is over loop {tool}'s requests_per_run "
+                                f"{limit}; the gate would refuse the run")
     return problems
+
+
+def _gap_text(gap: int) -> str:
+    if not gap:
+        return "no minimum gap"
+    return f"at least {gap} s" + (f" ({gap // 60} min)" if gap >= 60 and gap % 60 == 0 else "") + " apart"
 
 
 def db_problems(data: dict[str, Any], scope) -> list[str]:
@@ -304,7 +349,13 @@ def card(path: Path, engagement_dir: str | None) -> str:
         lines.append(f"  {src}: {e.get('requests')} request(s) x {e.get('sessions', 1)} session(s) = {n}, "
                      f"{e.get('writes', 0)} write(s), hosts {', '.join(e.get('hosts') or [])}"
                      + (f", sha256 {e['sha256'][:12]}" if e.get("sha256") else ""))
-    lines += [f"  total {total} request(s)", "", "STOPS WHEN"]
+    lines += [f"  total {total} request(s)", "", "LOOPS"]
+    for lp in (env.get("loops") or []):
+        rpr, runs, gap = int(lp.get("requests_per_run", 0)), int(lp.get("runs", 0)), int(lp.get("min_gap_seconds", 0))
+        lines.append(f"  {str(lp.get('tool')):<13} {rpr} request(s)/run x {runs} run(s), {_gap_text(gap)} "
+                     f"= up to {rpr * runs} request(s)")
+    lines += ["  the gate refuses a bigger run (authz_replay, flow, curl, Burp) or one sooner than the gap",
+              "", "STOPS WHEN"]
     lines += [f"  - {s}" for s in data.get("stop_conditions") or []]
     lines += ["", f"CLEANUP  {data.get('cleanup')}", ""]
     if problems:
@@ -335,6 +386,16 @@ def new_plan(args: argparse.Namespace, engagement_dir: str | None) -> Path:
     plans_dir.mkdir(exist_ok=True)
     path = plans_dir / f"{pid}.yaml"
     sets = [s.strip() for s in (args.sets or "").split(",") if s.strip()]
+    tools = [t.strip() for t in args.tools.split(",") if t.strip()]
+    # --loop TOOL:REQUESTS_PER_RUN:RUNS:MIN_GAP_SECONDS; a tool without one gets a single one-request run.
+    loops: dict[str, dict[str, Any]] = {t: {"tool": t, "requests_per_run": 1, "runs": 1, "min_gap_seconds": 0}
+                                        for t in tools}
+    for spec in args.loop or []:
+        parts = spec.split(":")
+        if len(parts) != 4 or not all(x.strip().isdigit() for x in parts[1:]):
+            raise PlanError(f"--loop {spec!r}: expected TOOL:REQUESTS_PER_RUN:RUNS:MIN_GAP_SECONDS")
+        loops[parts[0].strip()] = {"tool": parts[0].strip(), "requests_per_run": int(parts[1]), "runs": int(parts[2]),
+                                   "min_gap_seconds": int(parts[3])}
     data: dict[str, Any] = {
         "id": pid,
         "engagement": scope.id,
@@ -348,9 +409,10 @@ def new_plan(args: argparse.Namespace, engagement_dir: str | None) -> Path:
             "anonymous": bool(args.anonymous),
             "max_rate_per_second": args.rate,
             "payload_classes": [c.strip() for c in args.classes.split(",") if c.strip()],
-            "tools": [t.strip() for t in args.tools.split(",") if t.strip()],
+            "tools": tools,
             "oob": bool(args.oob),
             "time_box_minutes": args.time_box,
+            "loops": list(loops.values()),
         },
         "stop_conditions": args.stop or ["a response contains another user's data", "429 or a challenge page",
                                          "repeated 5xx", "the test account is blocked"],
@@ -395,6 +457,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--tools", required=True, help="comma-separated program names")
     s.add_argument("--oob", action="store_true")
     s.add_argument("--time-box", type=int, default=120)
+    s.add_argument("--loop", action="append", metavar="TOOL:REQUESTS_PER_RUN:RUNS:MIN_GAP_SECONDS",
+                   help="how a tool repeats (repeatable); a tool without one gets a single one-request run")
     s.add_argument("--sets", help="comma-separated request set paths relative to the engagement directory")
     s.add_argument("--objective")
     s.add_argument("--cleanup")

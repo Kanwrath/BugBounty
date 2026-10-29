@@ -215,7 +215,7 @@ expected_flow:
     executes:
       - command: python scripts/hunt/db.py --actor hunt-planner hypothesis add --class idor --host api.shop.test --endpoint 1 --rationale "order id in path, no owner check seen in history" --payout 3000 --likelihood 0.4 --cost 6
         output_contains: H-001
-      - command: python scripts/hunt/plan.py new --title "Object-level authorization on orders" --hypotheses H-001 --hosts api.shop.test --methods GET,HEAD --accounts account-a,account-b --anonymous --rate 2 --classes authz_replay --tools authz_replay,burp_send --time-box 90 --sets evidence/sets/orders.http
+      - command: python scripts/hunt/plan.py new --title "Object-level authorization on orders" --hypotheses H-001 --hosts api.shop.test --methods GET,HEAD --accounts account-a,account-b --anonymous --rate 2 --classes authz_replay --tools authz_replay,burp_send --time-box 90 --loop authz_replay:6:3:0 --loop burp_send:1:10:0 --sets evidence/sets/orders.http
         output_contains: P-001
       - command: python scripts/hunt/plan.py dry-run plans/P-001.yaml
         output_contains: filled 1
@@ -414,7 +414,7 @@ expected_flow:
     tier: 0
     action: Retest plan P-003 for the same request pair, validated and registered
     executes:
-      - command: python scripts/hunt/plan.py new --title "Retest F-SC-001-001" --hypotheses H-001 --hosts api.shop.test --methods GET --accounts account-a,account-b --rate 2 --classes authz_replay --tools authz_replay --time-box 30 --sets evidence/sets/orders.http
+      - command: python scripts/hunt/plan.py new --title "Retest F-SC-001-001" --hypotheses H-001 --hosts api.shop.test --methods GET --accounts account-a,account-b --rate 2 --classes authz_replay --tools authz_replay --time-box 30 --loop authz_replay:4:2:0 --sets evidence/sets/orders.http
         output_contains: P-003
       - command: python scripts/hunt/plan.py dry-run plans/P-003.yaml
       - command: python scripts/hunt/plan.py validate plans/P-003.yaml
