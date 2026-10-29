@@ -131,6 +131,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A version or help invocation is Tier 0 for any program when every
+  argument is a version or help flag (`nmap --version`, `sqlmap -h`,
+  `ffuf --help`, `nikto -Version`); anything more keeps its tier, and
+  subcommand words such as `kubectl version` are not included (Phase 3
+  gate fix 3, `TestVersionAndHelp`).
 - `scripts/validate.py` checks this team instead of the predecessor's: at
   least one playbook and one scenario (was six and three); playbooks route
   through `hunt-planner` and `triage-verifier`, scenarios through

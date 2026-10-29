@@ -174,6 +174,9 @@ WINDOWS_PREFIXES = {"start", "runas", "call"}  # take /switches
 # Shell keywords that come before a command, and segments that are loop headers or closers with no command.
 SHELL_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!"}
 SHELL_NO_COMMAND = {"for", "select", "done", "fi", "esac"}
+# Flags that only print a version or usage. Subcommand words are left out: `kubectl version` asks the cluster.
+VERSION_HELP_FLAGS = {"--version", "-version", "-Version", "-V", "--help", "-help", "-Help", "-h", "-hh", "-?",
+                      "/?", "--usage"}
 STRIP_EXT = (".exe", ".py", ".sh", ".ps1", ".cmd", ".bat", ".pl", ".rb", ".js", ".com")
 
 # Repository scripts that send target traffic themselves. Run by a Python
@@ -1291,6 +1294,9 @@ def classify(command: str, tiers: dict[str, Any], tlds: frozenset[str] | None = 
             result["implicit_providers"].extend(sub["implicit_providers"])
             continue
         result["programs"].append(prog)
+        # Only version or help flags, so no target: the program prints and exits (Phase 3 gate fix 3).
+        if args and all(a.strip("'\"") in VERSION_HELP_FLAGS for a in args):
+            continue
         if prog in implicit:
             result["implicit_providers"].append(implicit[prog])
         if prog in t3:

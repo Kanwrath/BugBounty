@@ -253,7 +253,9 @@ and prefix words (`sudo`, `timeout`, `nice`, `xargs`, `env`, `stdbuf`,
 `start`, ...) with their options and option values (`PREFIX_OPTIONS`), so
 `xargs -n 1 nmap` is `nmap`. A `script -c` or `env -S` string is classified
 as a wrapped shell. Shell keywords and a subshell's `(` are skipped too, so
-`for h in ...; do nmap $h; done` and `(nmap ...)` are `nmap`.
+`for h in ...; do nmap $h; done` and `(nmap ...)` are `nmap`. A segment
+whose arguments are all version or help flags (`--version`, `-V`, `-h`,
+`--help`, ...) is Tier 0 whatever the program.
 
 The gate finds URLs, IPv4 addresses and CIDRs, bracketed or bare IPv6
 addresses, dotted hostnames, and `localhost` in the command text. Tokens

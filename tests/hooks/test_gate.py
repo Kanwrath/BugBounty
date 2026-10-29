@@ -707,6 +707,37 @@ class TestPrefixWords(GateTestBase):
                 self.assertEqual(self.classify(command)["programs"], [program])
 
 
+class TestVersionAndHelp(GateTestBase):
+    """Phase 3 gate fix 3: a version or help invocation sends nothing, so it is Tier 0 for any program, but only
+    when every argument is a version or help flag and the segment names no target. Subcommand words are not
+    included: `kubectl version` asks the cluster."""
+
+    def classify(self, command: str) -> dict:
+        proc = subprocess.run([sys.executable, str(GATE), "classify", command], capture_output=True, text=True,
+                              env={**os.environ, **self.env("")}, timeout=60, check=False)
+        return json.loads(proc.stdout)["classification"]
+
+    def test_version_and_help_only_are_tier_0(self) -> None:
+        for command in ["nmap --version", "nmap -V", "nuclei -version", "sqlmap -h", "sqlmap -hh", "ffuf --help",
+                        "ffuf -V", "httpx -version", "masscan --help", "hydra -h", "msfconsole --version",
+                        "nikto -Version", "curl --version", "sudo nmap --version", "nmap --version && nuclei -version",
+                        "mytool --help"]:
+            with self.subTest(command=command):
+                c = self.classify(command)
+                self.assertEqual(c["tier"], 0, c)
+                self.assertEqual(c["unknown_programs"], [], c)
+        self.assertEqual(self.classify("sudo nmap --version")["programs"], ["nmap"])  # still logged by name
+
+    def test_anything_more_keeps_its_tier(self) -> None:
+        for command, tier in [("nmap -V 192.0.2.10", 2), ("nmap -v 192.0.2.10", 2), ("nmap -h -sV 192.0.2.10", 2),
+                              ("nuclei -version -u https://www.bounty.test/", 2),
+                              ("sqlmap -h -u https://www.bounty.test/?id=1", 2),
+                              ("nmap --version; nmap 192.0.2.10", 2), ("ffuf", 2), ("kubectl version", 1),
+                              ("hydra -V -l admin -P pass.txt ssh://192.0.2.10", 3)]:
+            with self.subTest(command=command):
+                self.assertEqual(self.classify(command)["tier"], tier)
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"
