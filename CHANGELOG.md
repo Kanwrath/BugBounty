@@ -155,6 +155,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- The hard stops for a recursive forced delete of `~`, `$HOME`, `/`, or a
+  drive root (`rm -rf`, `Remove-Item -Recurse -Force`) now end at any shell
+  boundary and allow a trailing `/` or `/*`. `echo $(rm -rf ~)`,
+  `(rm -rf ~)`, `rm -rf ~;`, and `rm -rf ~/` were not hard stops (Phase 3
+  gate fix 1, `TestHardStops`). `${HOME}` is matched too.
 - Options after a prefix word no longer hide the real program: `xargs -n 1
   nmap`, `timeout -s KILL 5 nmap`, `nice -n 5 nmap`, `sudo --user root
   nmap`, `stdbuf -oL nmap`, `start /b nmap`, and their kin classified as

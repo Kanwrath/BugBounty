@@ -308,7 +308,10 @@ the response from the tool's return value before the next send.
 Each as its own test-first commit. If an edit is interrupted, the test stays
 marked expected-failure with a description.
 
-1. Trailing-boundary fix so `rm -rf ~` inside `$( )` is a hard stop.
+1. Trailing-boundary fix so `rm -rf ~` inside `$( )` is a hard stop
+   (**applied**: any shell boundary, and a trailing `/` or `/*`). Found with
+   it, still open (1b): `rm -Rf ~`, `rm -r -f ~`, `rm -rf -- ~`, and
+   `rm -rf --no-preserve-root /` are not hard stops.
 2. One-line `for`, `while`, `if` loops classify by the programs in the body;
    a scanner in a loop is at least the scanner's tier.
 3. Version and help-only invocations are Tier 0 for any program.
