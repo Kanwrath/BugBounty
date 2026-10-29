@@ -3,8 +3,8 @@
   "_comment": "Command classification used by hooks/secagents_gate.py. Programs are matched by basename with .exe/.py/.sh/.ps1 stripped, case-insensitive. Patterns are Python regexes applied to the whole command. Edit this file to tune the gate; run tests/hooks/test_gate.py afterwards.",
 
   "hard_stop_patterns": [
-    {"pattern": "\\brm\\s+(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|--recursive\\s+--force|--force\\s+--recursive)\\s+(\"|')?(/|~|\\$HOME|\\$\\{HOME\\}|[A-Za-z]:\\\\?)[\\\\/]?\\*?(\"|')?(?=$|[\\s;&|)`])", "reason": "recursive forced delete of a filesystem root or home directory"},
-    {"pattern": "(?i)\\bRemove-Item\\b.*-Recurse\\b.*-Force\\b.*\\s(\"|')?([A-Za-z]:\\\\?|~|\\$HOME|\\$\\{HOME\\}|\\$env:USERPROFILE)[\\\\/]?\\*?(\"|')?(?=$|[\\s;&|)`])", "reason": "recursive forced delete of a filesystem root or home directory"},
+    {"pattern": "\\brm\\s+(?=(?:[^;&|\\n)`]*?\\s)?(?:-[fiIdv]*[rR][a-zA-Z]*|--recursive)(?=$|[\\s;&|)`]))(?:[^;&|\\n)`]*?\\s)?(\"|')?(/|~|\\$HOME|\\$\\{HOME\\}|[A-Za-z]:\\\\?)[\"'\\\\/*]*(?=$|[\\s;&|)`])", "reason": "recursive forced delete of a filesystem root or home directory"},
+    {"pattern": "(?i)\\b(Remove-Item|ri|del|erase|rd|rmdir)\\s+(?=(?:[^;&|\\n)`]*?\\s)?(?:-r[a-z]*|/s)(?=$|[\\s;&|)`]))(?:[^;&|\\n)`]*?\\s)?(\"|')?([A-Za-z]:\\\\?|~|\\$HOME|\\$\\{HOME\\}|\\$env:USERPROFILE)[\"'\\\\/*]*(?=$|[\\s;&|)`])", "reason": "recursive forced delete of a filesystem root or home directory"},
     {"pattern": "\\bmkfs(\\.[a-z0-9]+)?\\b", "reason": "filesystem format"},
     {"pattern": "\\bdd\\b[^|;&]*\\bof=/dev/(sd|nvme|hd|vd|xvd|disk|mmcblk)", "reason": "raw write to a block device"},
     {"pattern": "\\b(shred|wipefs|sdelete|cipher\\s+/w)\\b", "reason": "secure wipe tool"},

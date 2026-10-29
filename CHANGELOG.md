@@ -160,6 +160,12 @@ All notable changes to this project are documented here. The format follows
   boundary and allow a trailing `/` or `/*`. `echo $(rm -rf ~)`,
   `(rm -rf ~)`, `rm -rf ~;`, and `rm -rf ~/` were not hard stops (Phase 3
   gate fix 1, `TestHardStops`). `${HOME}` is matched too.
+- A recursive delete of the home directory or a root is a hard stop in
+  any flag form (Phase 3 gate fix 1b): `rm -Rf ~`, `rm -r -f ~`,
+  `rm -rf -- ~`, `rm -rf --no-preserve-root /`, `rm ~ -rf`, `rm -r ~`
+  without force, and the path as any argument (`rm -rf /tmp/x ~`);
+  `Remove-Item`, `ri`, `del`, `rd`, and `rmdir` in any parameter order, and
+  `rd /s /q C:\`.
 - Options after a prefix word no longer hide the real program: `xargs -n 1
   nmap`, `timeout -s KILL 5 nmap`, `nice -n 5 nmap`, `sudo --user root
   nmap`, `stdbuf -oL nmap`, `start /b nmap`, and their kin classified as
