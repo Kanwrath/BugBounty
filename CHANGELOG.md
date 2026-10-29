@@ -155,6 +155,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- Shell loops and conditionals classify by the programs in their body
+  (Phase 3 gate fix 2): `for h in ...; do nmap $h; done` was Tier 1 with
+  unknown programs `for`, `do`, `done`, and missed `nmap`. Keywords (`do`,
+  `then`, `else`, `elif`, `if`, `while`, `until`, `!`) are skipped, `for`,
+  `select`, `done`, `fi`, and `esac` segments run nothing, a `case` arm's
+  command counts, and `(nmap ...)` is `nmap`.
 - The hard stops for a recursive forced delete of `~`, `$HOME`, `/`, or a
   drive root (`rm -rf`, `Remove-Item -Recurse -Force`) now end at any shell
   boundary and allow a trailing `/` or `/*`. `echo $(rm -rf ~)`,

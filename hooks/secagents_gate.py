@@ -171,6 +171,9 @@ PREFIX_OPTIONS = {
 # Options whose value is a whole command line: classified as a wrapped shell (sh -c).
 PREFIX_COMMAND_OPTIONS = {"script": {"-c", "--command"}, "env": {"-S", "--split-string"}}
 WINDOWS_PREFIXES = {"start", "runas", "call"}  # take /switches
+# Shell keywords that come before a command, and segments that are loop headers or closers with no command.
+SHELL_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!"}
+SHELL_NO_COMMAND = {"for", "select", "done", "fi", "esac"}
 STRIP_EXT = (".exe", ".py", ".sh", ".ps1", ".cmd", ".bat", ".pl", ".rb", ".js", ".com")
 
 # Repository scripts that send target traffic themselves. Run by a Python
@@ -973,6 +976,21 @@ def drop_local_paths(command: str, targets: list[dict[str, str]], tiers: dict[st
 
 def _program_and_args(segment: str) -> tuple[str, list[str]]:
     toks = tokenize(segment)
+    # A subshell's ( and shell keywords are not programs: `(nmap ...)`, `do nmap ...`, `then nmap ...`. A loop
+    # header or closer runs nothing itself; a case arm's command follows its `pattern)`.
+    if toks and toks[0].startswith("(") and not toks[0].startswith("(("):
+        toks[0] = toks[0].lstrip("(")
+        if not toks[0]:
+            toks.pop(0)
+    while toks and toks[0] in SHELL_KEYWORDS:
+        toks.pop(0)
+    if toks and toks[0] == "case":
+        arm = next((i for i, t in enumerate(toks) if t.endswith(")") and "(" not in t), None)
+        toks = toks[arm + 1:] if arm is not None else []
+    elif toks and toks[0].endswith(")") and "(" not in toks[0]:
+        toks.pop(0)  # the next case arm's pattern
+    if not toks or toks[0] in SHELL_NO_COMMAND:
+        return "", []
     while toks and ENV_ASSIGN.match(toks[0]):
         toks.pop(0)
     while toks and strip_ext(toks[0].replace("\\", "/").split("/")[-1]) in PREFIX_WORDS:

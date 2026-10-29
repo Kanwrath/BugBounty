@@ -672,6 +672,33 @@ class TestPrefixWords(GateTestBase):
                 self.assertEqual(c["tier"], 2, c)
                 self.assertFalse([p for p in c["programs"] + c["unknown_programs"] if p.startswith(("-", "/"))], c)
 
+    def test_shell_loops_and_conditionals_classify_by_their_body(self) -> None:
+        """Phase 3 gate fix 2: for, while, until, if, case, and subshell one-liners classified their keywords as
+        unknown programs (for, do, done; Tier 1) and missed the scanner in the body. Keywords are skipped, loop
+        headers and closers have no program, a case arm's command counts, and a leading ( is dropped."""
+        for command, program, tier in [
+            ("for h in 192.0.2.10 192.0.2.11; do nmap -sV $h; done", "nmap", 2),
+            ("while read h; do nuclei -u $h; done < hosts.txt", "nuclei", 2),
+            ("until false; do sqlmap -u https://www.bounty.test/?id=1; done", "sqlmap", 2),
+            ("if true; then nmap 192.0.2.10; fi", "nmap", 2),
+            ("if ! nmap -sn 192.0.2.10; then echo down; else ffuf -u https://www.bounty.test/FUZZ; fi", "ffuf", 2),
+            ("if true; then :; elif nmap 192.0.2.10; then :; fi", "nmap", 2),
+            ("case $mode in fast) nmap -F 192.0.2.10;; esac", "nmap", 2),
+            ("case $mode in fast) echo x;; slow) masscan 192.0.2.0/24;; esac", "masscan", 2),
+            ("select h in a b; do nmap $h; done", "nmap", 2),
+            ("(nmap 192.0.2.10)", "nmap", 2),
+            ("(cd /tmp && nmap 192.0.2.10)", "nmap", 2),
+            ("for f in a b; do wc -l $f; done", "wc", 0),
+        ]:
+            with self.subTest(command=command):
+                c = self.classify(command)
+                self.assertIn(program, c["programs"], c)
+                self.assertEqual(c["tier"], tier, c)
+                keywords = {"for", "do", "done", "while", "until", "if", "then", "elif", "else", "fi", "case", "esac",
+                            "select", "!", "in"}
+                self.assertFalse([p for p in c["programs"] + c["unknown_programs"]
+                                  if p in keywords or p.endswith(")") or p.startswith("(")], c)
+
     def test_prefix_words_without_options_unchanged(self) -> None:
         for command, program in [("timeout 30 nmap 192.0.2.10", "nmap"), ("sudo nmap 192.0.2.10", "nmap"),
                                  ("xargs nmap -sV", "nmap"), ("env FOO=1 nmap 192.0.2.10", "nmap"),

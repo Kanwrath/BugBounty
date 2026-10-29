@@ -315,7 +315,8 @@ marked expected-failure with a description.
    the path as any argument; `Remove-Item`, `ri`, `del`, `rd`, `rmdir` in
    any parameter order, and `cmd`'s `/s`.
 2. One-line `for`, `while`, `if` loops classify by the programs in the body;
-   a scanner in a loop is at least the scanner's tier.
+   a scanner in a loop is at least the scanner's tier (**applied**, with
+   `until`, `select`, `case` arms, and a leading subshell `(`).
 3. Version and help-only invocations are Tier 0 for any program.
 4. URL and host literals in header values are not targets; `Host` still is.
 5. Literals in the path of a URL whose host is third-party are not targets.
