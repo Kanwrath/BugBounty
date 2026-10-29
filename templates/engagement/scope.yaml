@@ -97,11 +97,11 @@ autonomy:
   autonomous_tiers: [0, 1]     # Run without a prompt when the target is in scope. Lab default: [0, 1, 2, 3].
   write_request_tier: 3        # POST/PUT/PATCH/DELETE to in-scope hosts. 2 for bug bounty testing with your own accounts.
   operator_executes_tier3: true
-  # standing_approvals:        # Read-only work that needs no plan. Not read by the gate yet (hooks/README.md, plans).
+  # standing_approvals:        # Read-only Tier 2 work that needs no plan (hooks/README.md, plans).
   #   - name: own-session reads
   #     hosts: [api.example.test]
   #     methods: [GET, HEAD, OPTIONS]
-  #     accounts: [account-a]
+  #     tools: []              # Empty: tiers.json standing_read_programs (curl, httpx, hakrawler, gospider).
   #     max_rate_per_second: 2
 
 sandbox:

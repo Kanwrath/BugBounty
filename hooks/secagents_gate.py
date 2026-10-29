@@ -418,6 +418,7 @@ class Scope:
         self.allowed = {int(t) for t in (auto.get("allowed_tiers") or [0])}
         self.autonomous = {int(t) for t in (auto.get("autonomous_tiers") or [0])}
         self.write_tier = 2 if auto.get("write_request_tier") == 2 else 3
+        self.standing = [a for a in (auto.get("standing_approvals") or []) if isinstance(a, dict)]
         self.sandbox_declared = bool((data.get("sandbox") or {}).get("declared"))
         self.sandbox_name = str((data.get("sandbox") or {}).get("name", ""))
         roe = data.get("roe") or {}
@@ -1525,6 +1526,80 @@ def plan_envelope(command: str, tiers: dict[str, Any], scope: Scope, cls: dict[s
     return None, ""
 
 
+# Standing approvals (gate edit 1.4c): read methods only, no database, no time box.
+READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+HTTP_METHODS = READ_METHODS | {"POST", "PUT", "PATCH", "DELETE", "TRACE", "CONNECT"}
+METHOD_ARG_RE = re.compile(r"^(?:-X|-x|--?request=|--?method=)(.+)$")
+METHOD_FLAGS = {"-X", "-x", "--request", "-request", "--method", "-method"}
+METHOD_OVERRIDE_RE = re.compile(r"(?i)(?:x-(?:http-)?method(?:-override)?\s*:\s*|[?&]_method=)([a-z]+)")
+
+
+def _named_methods(command: str) -> set[str]:
+    """HTTP methods the command names: -X PUT, --request=PATCH, httpx -x all, a method-override header or _method."""
+    found: set[str] = set()
+    for seg in split_segments(strip_heredocs(command)):
+        prog, args = _program_and_args(seg)
+        inner = _inner_shell_command(prog, args)
+        if inner:
+            found |= _named_methods(inner)
+            continue
+        prev = ""
+        for arg in args:
+            a = arg.strip("'\"")
+            found |= {m.upper() for m in METHOD_OVERRIDE_RE.findall(a)}
+            m = METHOD_ARG_RE.match(a)
+            for word in (m.group(1) if m else a).split(","):
+                w = word.strip().upper()
+                if w in HTTP_METHODS:
+                    found.add(w)
+                elif w == "ALL" and prev in METHOD_FLAGS:
+                    found |= HTTP_METHODS
+            prev = a
+    return found
+
+
+def standing_approval(command: str, tiers: dict[str, Any], scope: Scope, cls: dict[str, Any],
+                      targets: list[dict[str, str]], classified: dict[str, str],
+                      target_files: list[dict[str, Any]], file_writes: int) -> str | None:
+    """The name of the first standing approval (scope.yaml autonomy.standing_approvals) covering this Tier 2
+    Bash command, else None. A malformed approval covers nothing.
+
+    Stricter than a plan: writes are never covered and every method the command names must be a listed read
+    method; the repository's gated scripts need a plan; empty tools means tiers.json standing_read_programs
+    (read-only HTTP clients and crawlers), not every user_agent_program, so a scanner or injection tool must
+    be listed by name. Accounts are not checked: the tools they could be checked for need a plan.
+    """
+    programs = set(cls["programs"])
+    if programs & set(GATED_SCRIPTS) or cls.get("unknown_programs") or cls.get("scope_sensitive_only") or file_writes:
+        return None
+    named = _named_methods(command) | {m for n in target_files for m in n.get("methods") or []}
+    tier0 = {strip_ext(p) for p in tiers.get("tier0_programs", [])}
+    rate_progs = {strip_ext(p) for p in tiers.get("rate_limit_flags", {})}
+    default_tools = {strip_ext(p) for p in tiers.get("standing_read_programs", [])}
+    for appr in scope.standing:
+        name, hosts, rate = appr.get("name"), appr.get("hosts"), appr.get("max_rate_per_second")
+        methods = appr.get("methods") or sorted(READ_METHODS)
+        tools = appr.get("tools") or []
+        if (not isinstance(name, str) or not name.strip() or not isinstance(hosts, list) or not hosts
+                or not isinstance(methods, list) or not {str(m).upper() for m in methods} <= READ_METHODS
+                or not isinstance(tools, list) or isinstance(rate, bool) or not isinstance(rate, (int, float))
+                or rate <= 0):
+            continue
+        if not targets or any(classified.get(t["value"]) != "in" or not _envelope_host(hosts, t) for t in targets):
+            continue
+        if not named <= {str(m).upper() for m in methods}:
+            continue
+        allowed = {strip_ext(str(t)) for t in tools} or default_tools
+        if any(p not in tier0 and p not in allowed for p in programs):
+            continue
+        if programs & rate_progs:
+            cap = min(float(rate), scope.max_rps) if scope.max_rps > 0 else float(rate)
+            if check_rate_limits(command, tiers, cap)[0]:
+                continue
+        return name
+    return None
+
+
 def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return (hook response, log record or {})."""
     scope, scope_err = load_scope(tiers)
@@ -1765,6 +1840,14 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
                                                    "plan": plan_id, "in_scope": inside}
         if plan_why:
             reasons = f"{reasons}; {plan_why}"
+        # A standing approval never covers a Burp send (those reaching Tier 2 are writes) or a command that
+        # pins a plan: the pin names the plan the operator chose.
+        standing = None if is_mcp or PLAN_PIN_RE.search(command) else standing_approval(
+            command, tiers, scope, cls, targets, classified, target_files, file_writes)
+        if standing:
+            reason = f"[secagents] Inside standing approval '{standing}' ({scope.id}). Logged to approvals.log."
+            return pre_response("allow", reason), {**base_log, "decision": "allow", "reason": "standing approval",
+                                                   "standing": standing, "in_scope": inside}
 
     autonomous = scope.environment == "lab" and tier in scope.autonomous
     if autonomous:

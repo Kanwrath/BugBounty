@@ -310,7 +310,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "credentials[] names whose sessions may be used; empty means anonymous only."
+                "description": "credentials[] names whose sessions may be used; empty means anonymous only. A record for the operator: the gate cannot tie a header or cookie to a credential, and the tools whose sessions it can check (authz_replay, flow) need a plan."
               },
               "tools": {
                 "type": "array",
@@ -318,7 +318,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "Program names allowed; empty means any read-only HTTP tool the gate classifies."
+                "description": "Program names allowed; empty means hooks/tiers.json standing_read_programs (HTTP clients and link-following crawlers). Scanners and injection tools are covered only when listed here."
               },
               "max_rate_per_second": {
                 "type": "number",

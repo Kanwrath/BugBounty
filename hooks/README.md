@@ -62,11 +62,10 @@ yourself, and tell the agent it is done.
 
 ## Plans and standing approvals
 
-**Status: Bash commands and Burp sends implemented (gate edits 1.4a,
-1.4b).** Standing approvals (1.4c) are not covered yet:
-`autonomy.standing_approvals` is not read. A Burp send is checked with its
-real method, since the curl rewrite the gate classifies shows every write
-as `POST`. The specification is in `HANDOFF.md` ("Gate change") with tests
+**Status: Bash commands, Burp sends, and standing approvals implemented
+(gate edits 1.4a, 1.4b, 1.4c).** A Burp send is checked with its real
+method, since the curl rewrite the gate classifies shows every write as
+`POST`. The specification is in `HANDOFF.md` ("Gate change") with tests
 in `tests/hooks/test_gate.py` `TestPlanEnvelope`.
 
 The unit of approval is a test plan (`engagements/<id>/plans/P-NNN.yaml`,
@@ -100,19 +99,26 @@ command adds `plan P-NNN does not cover this command: ...` to the prompt.
 
 A standing approval (`scope.yaml` `autonomy.standing_approvals`) is an
 operator-written class that needs no plan: read methods only, in-scope hosts,
-a rate at or under the cap, no time box. It is logged as
-`"reason": "standing approval", "standing": name`.
+a rate at or under both its own `max_rate_per_second` and the scope cap, no
+time box. It is tried only when no plan covers the command, and it is
+logged as `"reason": "standing approval", "standing": name`. It never
+covers a write (`curl -d`, a write request tier), a command naming a method
+it does not list (`-X PUT`, `httpx -x all`, `X-HTTP-Method-Override`,
+`_method=`), a Burp send, the gated scripts, or a command that pins a plan
+with `--plan`. With `tools` empty it covers only `tiers.json`
+`standing_read_programs` (`curl`, `httpx`, `hakrawler`, `gospider`);
+scanners and injection tools must be listed by name. An approval that lists
+a write method or has no rate covers nothing. `accounts` is not checked.
 
 Hard stops, out-of-scope targets, `roe.prohibited`, tiers not allowed,
 missing user agent, rates over the cap, undeclared targets, the test window,
 and shell variables are all decided before this step; a plan never changes
 them.
 
-`scripts/authz_replay.py --plan P-NNN` already checks its own side: the plan
+`scripts/authz_replay.py --plan P-NNN` checks its own side too: the plan
 must be approved and unchanged and its envelope must cover the run, and `run`
-charges its sends to the plan before the first one (see "Authorization
-replay"). When the gate step lands it also charges the same command, so one
-of the two increments must be removed then; see `HANDOFF.md`.
+records the run against the plan before the first send (see "Authorization
+replay"). Nothing is counted; there is no request budget.
 
 ## Engagement resolution
 

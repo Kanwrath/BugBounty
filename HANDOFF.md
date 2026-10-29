@@ -13,8 +13,8 @@ in the working tree, uncommitted, awaiting the operator's review.
 | 1 | `scripts/hunt/db.py` (hunt.db CLI), `tests/scripts/test_hunt_db.py` | **Done**, 17 tests pass |
 | 2a | `conventions/plan.schema.json`, `plans/P-001.example.yaml` | **Done** |
 | 2b | `scripts/hunt/plan.py` (new, validate, dry-run, card, diff, check), `tests/scripts/test_hunt_plan.py` | **Done**, 13 tests pass |
-| 2c | `autonomy.standing_approvals` in `conventions/scope.schema.json` and the template comment | **Done** (schema only; gate does not read it yet) |
-| 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | Bash commands and Burp sends **done** (gate edits 1.4a, 1.4b): `TestPlanEnvelope` cases 01-05, 07-13, 15-17 pass; 14 (standing approvals) expected-failure. See "Gate edit 1.4: order" |
+| 2c | `autonomy.standing_approvals` in `conventions/scope.schema.json` and the template comment | **Done**; the gate reads it since gate edit 1.4c |
+| 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | **Done** (gate edits 1.4a, 1.4b, 1.4c): `TestPlanEnvelope` cases 01-05 and 07-18 pass. See "Gate edit 1.4: order" |
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
 | 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Not started. Operator work, same reason as 2d |
@@ -25,7 +25,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 181 run: OK, 1 expected failure (TestPlanEnvelope 14); TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 182 run: OK; TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 147 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 has no pending gate changes left
@@ -135,7 +135,7 @@ front. One commit each:
 | 0 | Remove the request budget (`max_requests`, `requests_sent`, `db.py plan sent`, the scripts' charging) and make `time_box_minutes` required | **Done** |
 | 1.4a | Envelope for Bash commands: `TestPlanEnvelope` 01-05, 07-11, 13, 15, a new case 16, and the four SC-001 markers | **Done** |
 | 1.4b | Burp sends (`burp_send`): test 12, and a new case 17 for the real method | **Done** |
-| 1.4c | Standing approvals: test 14 | Not started |
+| 1.4c | Standing approvals: test 14, and a new case 18 for the stricter rules | **Done** |
 | 1.4d | Deny agent writes (`Write`, `Edit`, shell redirects, `sqlite3`) to `approvals.log` and `hunt.db`, so 1.4e can trust the log | Spec and tests to write first |
 | 1.4e | `loops` in the plan schema (per activity: requests per run, runs, minimum gap), a volume line on `plan.py card`, and two gate checks: a command over the declared requests per run, or a covered command sooner than the declared gap after the last one under that plan (from `approvals.log`), is not covered | Spec and tests to write first |
 
@@ -168,6 +168,27 @@ card's problems before approving) and `roe.prohibited` (gate change 11).
 writes every non-safe method as `-X POST`. For a Burp send the envelope
 needs `burp_send` in tools and that exact method in methods; `DELETE` is
 never covered. Burp GETs stay Tier 1, allowed as before without a plan.
+
+**1.4c as built** (`standing_approval()` after `plan_envelope()`; `Scope`
+keeps the dict entries as `scope.standing`). It is tried only when no
+plan covers the command and the command pins no plan, and never for a
+Burp send. Stricter than the specification, each point failing closed:
+every method the command names (`-X`, `--request`, `--method`, `httpx -x`
+including `all`, an `X-HTTP-Method-Override` header, `_method=`) must be a
+listed read method; the gated scripts are never covered; empty `tools`
+means the new `tiers.json` `standing_read_programs` (`curl`, `httpx`,
+`hakrawler`, `gospider`) instead of every `user_agent_program`, because
+that list holds `sqlmap`, `nuclei`, and fuzzers that send payloads over
+GET; the rate is checked against the lower of the approval's rate and
+`roe.max_requests_per_second`; an entry that lists a write method, has no
+positive rate, or no hosts covers nothing, since the gate does not
+validate `scope.yaml` against the schema per command. `accounts` is not
+checked: a header or cookie cannot be tied to a credential, and the
+tools whose sessions can be checked need a plan. Case 18 tests these.
+Known gap found on the way, not changed here: `wget --post-data`,
+`--body-data`, and `--method=PUT` are not classified as writes by
+`tiers.json`, so such a `wget` is Tier 1 and allowed without a plan in
+scope; `wget` is kept out of `standing_read_programs` for that reason.
 
 ## Why the gate change is operator work
 

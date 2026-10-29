@@ -1364,8 +1364,8 @@ ENVELOPE = {"hosts": ["api.bounty.test"], "methods": ["GET", "HEAD"], "accounts"
 
 
 class TestPlanEnvelope(GateTestBase):
-    """Phase 2d, specified in HANDOFF.md ("Gate change"). Case 14 (standing approvals, gate edit 1.4c) stays
-    expected-failure until it lands.
+    """Phase 2d, specified in HANDOFF.md ("Gate change"). Gate edits 1.4a (Bash), 1.4b (Burp), and 1.4c
+    (standing approvals); cases 16 to 18 cover where the gate is stricter than the specification.
 
     Where: decide_command() in hooks/secagents_gate.py, after the Tier 2/3 checks for undeclared targets,
     missing literal target, test window, and shell variables have passed, and before the lab-autonomous
@@ -1399,9 +1399,9 @@ class TestPlanEnvelope(GateTestBase):
     response is allow, so require_human() does not turn it into a deny in auto mode (decision 1, approved).
 
     A standing approval (scope.yaml autonomy.standing_approvals[]) covers a command the same way, except:
-    no database or time box; writes never covered; empty tools means any program in
-    user_agent_programs; accounts checked only for authz_replay. Log "reason": "standing approval",
-    "standing": name.
+    no database or time box; writes never covered; empty tools means tiers.json standing_read_programs
+    (the specification said any program in user_agent_programs); accounts not checked, since the gated
+    scripts need a plan. Log "reason": "standing approval", "standing": name.
 
     Most "not covered" outcomes equal today's behaviour, so each such test first proves an in-envelope
     control command is allowed in auto mode. That control is what fails until the change lands; without
@@ -1563,7 +1563,6 @@ class TestPlanEnvelope(GateTestBase):
         self.assert_covered(self.replay(plan="P-002"), plan="P-002")
         self.assert_not_covered(self.replay("admin.http", plan="P-002"), default="deny", contains="out_of_scope")
 
-    @unittest.expectedFailure
     def test_14_standing_approval(self) -> None:
         """httpx -rl 2 GET to a host in a standing approval: allow in auto, logged with the approval's name;
         curl -X POST to the same host is a write and never covered by a standing approval."""
@@ -1591,6 +1590,32 @@ class TestPlanEnvelope(GateTestBase):
         self.assert_not_covered(self.replay().replace("--session B=account-b", "--sess C=account-c"))
         self.assert_not_covered(self.replay(plan="P-002", extra=" --anon"), contains="anonymous")
         self.assert_not_covered(self.replay(extra=" --plan P-002"), contains="more than one plan")
+
+    def test_18_standing_approval_is_stricter_than_the_spec(self) -> None:
+        """Gate edit 1.4c, beyond case 14: with empty tools a standing approval covers only tiers.json
+        standing_read_programs, so nuclei needs to be listed and a listed set replaces the default; a write that
+        names no method (curl -d), a named write method (httpx -x all, a method-override header), a host or rate
+        outside the approval, and a command that pins a plan are not covered; an approval that lists a write
+        method covers nothing."""
+        httpx = f'httpx -u https://www.bounty.test/ -rl 2 -H "User-Agent: {UA}"'
+        nuclei = f'nuclei -u https://www.bounty.test/ -rl 2 -H "User-Agent: {UA}"'
+        self.assert_covered(httpx, plan=None, standing="own-session reads")
+        self.assert_not_covered(nuclei)
+        self.assert_not_covered(f'curl -s -d a=1 https://www.bounty.test/v1/profile -A "{UA}"')
+        self.assert_not_covered(httpx + " -x all")
+        self.assert_not_covered(httpx + ' -H "X-HTTP-Method-Override: DELETE"')
+        self.assert_not_covered(httpx.replace("-rl 2", "-rl 5"))
+        self.assert_not_covered(httpx.replace("www.", "shop."))
+        self.assert_not_covered(httpx + ' -H "X-Note: --plan P-001"', contains="plan P-001 does not cover")
+        scope = self.eng / "scope.yaml"
+        rate_line = "      max_rate_per_second: 2\n"
+        self.assertEqual(PLAN_SCOPE.count(rate_line), 1)
+        scope.write_text(PLAN_SCOPE.replace(rate_line, "      tools: [nuclei]\n" + rate_line), encoding="utf-8")
+        self.assert_covered(nuclei, plan=None, standing="own-session reads")
+        self.assert_not_covered(httpx)
+        self.assertEqual(PLAN_SCOPE.count("methods: [GET, HEAD, OPTIONS]"), 1)
+        scope.write_text(PLAN_SCOPE.replace("methods: [GET, HEAD, OPTIONS]", "methods: [GET, POST]"), encoding="utf-8")
+        self.assert_not_covered(httpx)
 
 
 class TestPermissionModes(GateTestBase):

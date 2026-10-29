@@ -169,8 +169,16 @@ All notable changes to this project are documented here. The format follows
   permission mode (gate edit 1.4b) when the envelope lists `burp_send` and
   the request's real method; `handle_mcp` passes the method, because the
   curl rewrite shows every write as `POST`. A Burp `DELETE` is never
-  covered (`TestPlanEnvelope` cases 12 and 17). Standing approvals (1.4c)
-  are not covered yet.
+  covered (`TestPlanEnvelope` cases 12 and 17).
+- Tier 2 Bash reads inside a `scope.yaml` standing approval are allowed in
+  every permission mode (gate edit 1.4c), logged as `"reason": "standing
+  approval"` with its name, when no plan covers the command. Stricter than
+  the specification: writes and named write methods (including `httpx -x
+  all` and method-override headers), Burp sends, the gated scripts, and
+  commands pinning a plan are never covered; empty `tools` means the new
+  `tiers.json` `standing_read_programs`, not every user-agent program; the
+  rate is checked against the lower of the approval's and the scope's cap
+  (`TestPlanEnvelope` cases 14 and 18).
 - Plans have no request budget: `max_requests`, `requests_sent`, and
   `db.py plan sent` are gone, so the gate's envelope step will only read
   `hunt.db` and an agent has no counter to refund. A plan is bounded by its

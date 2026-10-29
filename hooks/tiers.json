@@ -193,6 +193,9 @@
     "zap-baseline", "zap-full-scan", "zap-api-scan", "wscat", "websocat"
   ],
 
+  "_standing_read_comment": "Programs a scope.yaml standing approval with empty tools covers (gate edit 1.4c): HTTP clients whose writes the gate sees, and crawlers that only follow links. Scanners, fuzzers, injection tools, katana (-aff submits forms), wafw00f (sends attack strings), and wget (its --post-data, --body-data, and --method writes are not classified as writes) are covered only when the approval lists them in tools.",
+  "standing_read_programs": ["curl", "httpx", "hakrawler", "gospider"],
+
   "_rate_limit_comment": "Scanners checked against scope.yaml roe.max_requests_per_second when they target an in-scope host. per_second and per_minute flags set a global rate (0 means unlimited). delay flags pause each worker between requests, so the rate is threads divided by the delay: delay_seconds and delay_ms take a number, delay takes a Go duration such as 500ms, and threads defaults to default_threads. floor_per_second flags must not exceed the cap. default is the tool's rate with no flag, quoted in the denial. Tools that send one request per command (curl, wget) are not listed.",
   "rate_limit_flags": {
     "nuclei": {"per_second": ["-rl", "-rate-limit"], "per_minute": ["-rlm", "-rate-limit-minute"], "default": "150/s"},

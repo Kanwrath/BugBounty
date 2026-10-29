@@ -18,8 +18,8 @@ keeps the gate, schemas, evidence registry, and replay script proven in
 Kanwrath_SecAgents.
 
 **Status:** Phases 0 to 2, 4, and 5 are built. The gate allows in-plan
-Tier 2 commands and Burp sends in every permission mode; standing
-approvals, loop limits, and the Phase 3 fixes are specified in
+Tier 2 commands, Burp sends, and reads inside a standing approval in
+every permission mode; loop limits and the Phase 3 fixes are specified in
 [`HANDOFF.md`](HANDOFF.md) and still pending. See
 [`docs/architecture.md`](docs/architecture.md) for the design and the phase
 plan, and [`CLAUDE.md`](CLAUDE.md) for the working rules.

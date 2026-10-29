@@ -158,11 +158,10 @@ Rules:
 
 ### 4.2 Gate envelope (Phase 2)
 
-**Status: Bash commands and Burp sends implemented (gate edits 1.4a,
-1.4b); standing approvals pending (1.4c).** The specification is in
+**Status: Bash commands, Burp sends, and standing approvals implemented
+(gate edits 1.4a, 1.4b, 1.4c).** The specification is in
 `HANDOFF.md` ("Gate change", "Gate edit 1.4: order"); the tests are in
-`tests/hooks/test_gate.py` `TestPlanEnvelope`, with case 14
-expected-failure until 1.4c lands. `scripts/authz_replay.py --plan` and
+`tests/hooks/test_gate.py` `TestPlanEnvelope`. `scripts/authz_replay.py --plan` and
 `flow.py --plan` enforce their side too (plan approved, unchanged,
 envelope covers the run, time box open).
 
@@ -189,7 +188,10 @@ that need no plan, for example read-only GET, HEAD, and OPTIONS with the
 operator's own session to in-scope hosts at or under 2 requests per second.
 The gate treats a command inside a standing approval like an in-envelope
 plan command. The schema restricts standing approvals to read methods,
-in-scope hosts, and a rate at or under the cap.
+in-scope hosts, and a rate at or under the cap. As built (gate edit
+1.4c) it covers Tier 2 Bash commands only, never a write, a named write
+method, a Burp send, a gated script, or a command that pins a plan; with
+no `tools` listed it covers only `tiers.json` `standing_read_programs`.
 
 ### 4.4 Dry runs and the pre-flight probe
 
