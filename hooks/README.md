@@ -158,6 +158,18 @@ path in a variable, more than 1 MB, or more than 20,000 entries is denied
 too. The prompt and `approvals.log` record each file's path, entry count,
 and SHA-256.
 
+## Header values
+
+A URL or host in a request header (`curl -H "Referer: https://..."`) is
+sent to the request's target, not contacted, so it is not a target. The
+header options are listed per program in `tiers.json` `header_flags`
+(`curl -H`, `wget --header`, `nuclei -header`, `sqlmap --headers`, ...).
+A value that names `Host` stays a target, because it can route the
+request, and so does a value that is not a `Name: value` header. Command
+substitution in a value is its own segment, so its targets stay too. A
+header inside a wrapped shell (`bash -c "curl -H ..."`) is still counted
+as a target, which fails closed.
+
 Recon output mixes in-scope and other hosts, so filter it first:
 
 ```bash

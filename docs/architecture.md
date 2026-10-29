@@ -320,7 +320,9 @@ marked expected-failure with a description.
 3. Version and help-only invocations are Tier 0 for any program
    (**applied**: every argument a version or help flag; subcommand words
    such as `kubectl version` are not included).
-4. URL and host literals in header values are not targets; `Host` still is.
+4. URL and host literals in header values are not targets; `Host` still is
+   (**applied**: the header options of HTTP tools listed in `tiers.json`
+   `header_flags`).
 5. Literals in the path of a URL whose host is third-party are not targets.
 6. Literals in output file paths are not targets.
 7. OSINT hosts added to `third_party_default`: certspotter, hackertarget,

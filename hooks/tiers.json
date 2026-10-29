@@ -178,6 +178,22 @@
     "authz_replay": {"--requests": "request_set"},
     "flow": {"--requests": "request_set"}
   },
+  "_header_flag_comment": "Options of HTTP tools whose value is a request header. A URL or host in a header value (Referer, Origin, X-Forwarded-For) is not a target; a value that names Host still is. Only map options that always take a header: wget -H spans hosts and ldapsearch -H takes a URI, so they are not listed.",
+  "header_flags": {
+    "curl": ["-H", "--header"],
+    "wget": ["--header"],
+    "httpx": ["-H", "-header"],
+    "nuclei": ["-H", "-header"],
+    "ffuf": ["-H"],
+    "sqlmap": ["-H", "--header", "--headers"],
+    "feroxbuster": ["-H", "--headers"],
+    "gobuster": ["-H", "--headers"],
+    "dirsearch": ["-H", "--header"],
+    "katana": ["-H", "-headers"],
+    "gospider": ["-H", "--header"],
+    "wfuzz": ["-H"],
+    "hakrawler": ["-h"]
+  },
   "target_file_max_bytes": 1048576,
   "target_file_max_entries": 20000,
 

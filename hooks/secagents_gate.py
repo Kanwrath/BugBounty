@@ -923,6 +923,45 @@ def targets_from_files(command: str, tiers: dict[str, Any], cwd: str | None) -> 
     return targets, notes, errors
 
 
+# A shell word, quotes included (--header="Referer: x" is one word); a header value starts `Name:` but not `Name://`.
+WORD_RE = re.compile(r"""(?:[^\s"']+|"[^"]*"|'[^']*')+""")
+HEADER_VALUE_RE = re.compile(r"^\s*[A-Za-z0-9!#%&*+.^_|~-]+\s*:(?!//)")
+ROUTING_HEADER_RE = re.compile(r"(?i)(?<![-_])host\s*:")
+
+
+def drop_header_values(command: str, tiers: dict[str, Any]) -> str:
+    """The command without the header values of HTTP tools (tiers.json header_flags), for target extraction.
+
+    A Referer or Origin URL is sent to the request's target, not contacted (Phase 3 gate fix 4). A value naming
+    Host, which can route the request, stays, and so does one that is not a `Name: value` header. Command
+    substitution in a value is its own segment, so its targets stay too.
+    """
+    flag_map = {k: set(v) for k, v in tiers.get("header_flags", {}).items()}
+    out: list[str] = []
+    changed = False
+    for seg in split_segments(command):
+        flags = flag_map.get(_program_and_args(seg)[0])
+        if not flags:
+            out.append(seg)
+            continue
+        words = WORD_RE.findall(seg)
+        kept: list[str] = []
+        i = 0
+        while i < len(words):
+            name, eq, value = words[i].partition("=")
+            raw = value if eq else (words[i + 1] if i + 1 < len(words) else "")
+            raw = raw.replace('"', "").replace("'", "")
+            if name in flags and HEADER_VALUE_RE.match(raw) and not ROUTING_HEADER_RE.search(raw):
+                i += 1 if eq else 2
+                changed = True
+                continue
+            kept.append(words[i])
+            i += 1
+        out.append(" ".join(kept))
+    # Unchanged commands keep their exact text.
+    return "\n".join(out) if changed else command
+
+
 def _head(items: list[str], n: int = 15) -> str:
     return ", ".join(items[:n]) + (f" (+{len(items) - n} more)" if len(items) > n else "")
 
@@ -1846,7 +1885,7 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
     tlds = known_tlds(scope)
     keep = frozenset(scope.inside.apps | scope.outside.apps) if scope else frozenset()
     cls = classify(command, tiers, tlds, keep)
-    targets = extract_targets(strip_heredocs(command), tlds, keep)
+    targets = extract_targets(drop_header_values(strip_heredocs(command), tiers), tlds, keep)
     targets = drop_local_paths(command, targets, tiers, payload.get("cwd"))
     # Target lists in files (nmap -iL, httpx -l, sqlmap -r) are read and every
     # entry joins the command's targets, so the scope check covers them.

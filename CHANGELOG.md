@@ -131,6 +131,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A URL, host, or IP in a header value of an HTTP tool (`curl -H "Referer:
+  https://..."`, `nuclei -header`, `sqlmap --headers`, and the other
+  options in the new `tiers.json` `header_flags`) is no longer a target. A
+  value naming `Host` still is, and so is one that is not a `Name: value`
+  header; `wget -H` and `ldapsearch -H` are not header options (Phase 3
+  gate fix 4, `TestHeaderValues`).
 - A version or help invocation is Tier 0 for any program when every
   argument is a version or help flag (`nmap --version`, `sqlmap -h`,
   `ffuf --help`, `nikto -Version`); anything more keeps its tier, and

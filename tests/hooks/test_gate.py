@@ -738,6 +738,62 @@ class TestVersionAndHelp(GateTestBase):
                 self.assertEqual(self.classify(command)["tier"], tier)
 
 
+class TestHeaderValues(GateTestBase):
+    """Phase 3 gate fix 4: a URL or host in a header value is data sent to the request's target, not a second
+    target. Host is the exception, because it can route the request; so is any value the shell expands, and any
+    -H that is not a header option of an HTTP tool (ldapsearch -H takes a URI)."""
+    engagement = "EX-PROD"
+
+    def test_header_literals_are_not_targets(self) -> None:
+        for command in ['curl -s -H "Referer: https://unrelated.example.org/" https://app.example.test/',
+                        "curl -s -H 'Origin: https://corp.example.test' https://app.example.test/",
+                        'curl -s --header "X-Forwarded-For: 192.0.2.250" https://app.example.test/',
+                        'curl -s --header="X-Forwarded-Host: corp.example.test" https://app.example.test/',
+                        'sudo curl -s -H "Referer: corp.example.test" https://app.example.test/',
+                        'wget -q --header="Referer: https://corp.example.test/" https://app.example.test/']:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "allow")
+        for command in ['nuclei -u https://app.example.test/ -H "Referer: https://corp.example.test/"',
+                        'nuclei -u https://app.example.test/ -header "Referer: https://corp.example.test/"',
+                        'httpx -u https://app.example.test/ -H "Origin: corp.example.test"',
+                        'ffuf -u https://app.example.test/FUZZ -w w.txt -H "Referer: corp.example.test"',
+                        'sqlmap -u "https://app.example.test/?id=1" --headers="Referer: corp.example.test"',
+                        'feroxbuster -u https://app.example.test/ -H "Origin: corp.example.test"',
+                        'gobuster dir -u https://app.example.test/ -w w.txt -H "Origin: corp.example.test"',
+                        'dirsearch -u https://app.example.test/ -H "Origin: corp.example.test"',
+                        'katana -u https://app.example.test/ -H "Origin: corp.example.test"',
+                        'gospider -s https://app.example.test/ -H "Origin: corp.example.test"',
+                        'wfuzz -w w.txt -H "Origin: corp.example.test" https://app.example.test/FUZZ',
+                        'echo https://app.example.test/ | hakrawler -h "Origin: corp.example.test"',
+                        'httpx -u https://app.example.test/ -header "Origin: corp.example.test"',
+                        'sqlmap -u "https://app.example.test/?id=1" -H "Referer: corp.example.test"',
+                        'sqlmap -u "https://app.example.test/?id=1" --header="Referer: corp.example.test"',
+                        'feroxbuster -u https://app.example.test/ --headers "Origin: corp.example.test"',
+                        'gobuster dir -u https://app.example.test/ -w w.txt --headers "Origin: corp.example.test"',
+                        'dirsearch -u https://app.example.test/ --header "Origin: corp.example.test"',
+                        'katana -u https://app.example.test/ -headers "Origin: corp.example.test"',
+                        'gospider -s https://app.example.test/ --header "Origin: corp.example.test"']:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "ask")  # Tier 2, but not out of scope
+
+    def test_host_expansions_and_other_options_are_still_targets(self) -> None:
+        for command in ['curl -s -H "Host: corp.example.test" https://app.example.test/',
+                        'curl -s -H "host:corp.example.test" https://app.example.test/',
+                        r'sqlmap -u "https://app.example.test/?id=1" --headers="Referer: a\nHost: corp.example.test"',
+                        'curl -s -H "Referer: $(curl -s corp.example.test)" https://app.example.test/',
+                        'curl -s -H "Referer: `curl -s corp.example.test`" https://app.example.test/',
+                        'curl -s -H corp.example.test https://app.example.test/',
+                        'curl -s -H https://corp.example.test https://app.example.test/',
+                        'curl -s -H "Referer: x" corp.example.test',
+                        'curl -s --header="Referer: x" corp.example.test',
+                        'curl -s -H "Referer: x" https://app.example.test/ ; nmap corp.example.test',
+                        'ldapsearch -x -H ldap://corp.example.test',
+                        'nmap -H "Referer: corp.example.test" 192.0.2.10',
+                        'wget -H "Referer: corp.example.test" https://app.example.test/']:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "deny")
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"
