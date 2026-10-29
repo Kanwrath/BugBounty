@@ -25,7 +25,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 191 run: OK; TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 193 run: OK; TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 148 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 has no pending gate changes left
@@ -230,13 +230,19 @@ plan's refusal reason is shown; an unpinned `curl` run that a loop
 refuses just falls through to the ask. Each rule has a test that fails
 without it.
 
-**Found while building 1.4e, not fixed yet (next gate fix):** an option
-after a prefix word hides the real program. `xargs -n 1 nmap ...`,
-`timeout -s KILL 5 nmap ...`, and `nice -n 5 nmap ...` classify as program
-`-n` or `-s` at Tier 1, so in an engagement where Tier 1 is autonomous the
-wrapped Tier 2 command can be allowed with no plan. `_program_and_args()`
-skips `sudo` flags and a `timeout` duration but no other prefix options.
-Case 22 uses a plain `xargs` until this is fixed.
+**Found while building 1.4e, fixed right after:** an option after a prefix
+word hid the real program. `xargs -n 1 nmap ...`, `timeout -s KILL 5 nmap
+...`, and `nice -n 5 nmap ...` classified as program `-n` or `-s` at Tier
+1, so where Tier 1 is autonomous the wrapped Tier 2 command could be
+allowed with no plan. `_program_and_args()` now skips every option after a
+prefix word, the separate value of the options in `PREFIX_OPTIONS`, a
+`timeout` duration after its options, `env` assignments, and `/switches`
+after `start`, `runas`, and `call`; `script -c` and `env -S` strings are
+classified as a wrapped shell (`TestPrefixWords`; case 22 runs `xargs -n
+1` again). Not handled: BSD `script file command`, and a value-taking
+option missing from `PREFIX_OPTIONS`, whose value would still be read as
+the program: an unknown program at Tier 1, which an engagement with Tier 1
+autonomous can allow. Add such options to the table as they turn up.
 
 ## Why the gate change is operator work
 

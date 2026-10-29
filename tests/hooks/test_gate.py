@@ -587,6 +587,62 @@ class TestQuoting(GateTestBase):
 TLD_FILE = REPO / "hooks" / "tlds-alpha-by-domain.txt"
 
 
+class TestPrefixWords(GateTestBase):
+    """Found while building gate edit 1.4e: an option after a prefix word hid the real program, so
+    `xargs -n 1 nmap ...` classified as program `-n` at Tier 1. _program_and_args() now skips each prefix word's
+    options and their values (PREFIX_OPTIONS), any other option, a timeout duration, and Windows /switches after
+    start, runas, and call; script -c and env -S carry a command string, which is classified as a wrapped shell."""
+
+    def classify(self, command: str) -> dict:
+        proc = subprocess.run([sys.executable, str(GATE), "classify", command], capture_output=True, text=True,
+                              env={**os.environ, **self.env("")}, timeout=60, check=False)
+        return json.loads(proc.stdout)["classification"]
+
+    def test_options_after_prefix_words_do_not_hide_the_program(self) -> None:
+        for command in [
+            "xargs -n 1 nmap -sV",
+            "xargs -n1 -P 4 nmap -sV",
+            "xargs --max-procs 4 -0 nmap -sV",
+            "xargs -I {} nmap -sV {}",
+            "xargs -I{} nmap -sV {}",
+            "timeout -s KILL 5 nmap -sV 192.0.2.10",
+            "timeout --signal=KILL -k 2 5 nmap -sV 192.0.2.10",
+            "timeout --kill-after 2 5s nmap -sV 192.0.2.10",
+            "nice -n 5 nmap 192.0.2.10",
+            "nice -5 nmap 192.0.2.10",
+            "nice --adjustment 5 nmap 192.0.2.10",
+            "ionice -c 3 nmap 192.0.2.10",
+            "stdbuf -o L nmap 192.0.2.10",
+            "stdbuf -oL nmap 192.0.2.10",
+            "env -u HOME nmap 192.0.2.10",
+            "env -C /tmp nmap 192.0.2.10",
+            "sudo -u root -E nmap 192.0.2.10",
+            "sudo --user root nmap 192.0.2.10",
+            "doas -u root nmap 192.0.2.10",
+            "time -f %e nmap 192.0.2.10",
+            "exec -a scan nmap 192.0.2.10",
+            "proxychains -f p.conf nmap 192.0.2.10",
+            "nohup nice -n 5 timeout -s INT 60 nmap 192.0.2.10",
+            "script -q -c 'nmap -sV 192.0.2.10' /dev/null",
+            "env -S 'nmap -sV' 192.0.2.10",
+            "env -S 'FOO=1' nmap 192.0.2.10",
+            "start /b nmap 192.0.2.10",
+            "runas /user:admin nmap 192.0.2.10",
+        ]:
+            with self.subTest(command=command):
+                c = self.classify(command)
+                self.assertIn("nmap", c["programs"])
+                self.assertEqual(c["tier"], 2, c)
+                self.assertFalse([p for p in c["programs"] + c["unknown_programs"] if p.startswith(("-", "/"))], c)
+
+    def test_prefix_words_without_options_unchanged(self) -> None:
+        for command, program in [("timeout 30 nmap 192.0.2.10", "nmap"), ("sudo nmap 192.0.2.10", "nmap"),
+                                 ("xargs nmap -sV", "nmap"), ("env FOO=1 nmap 192.0.2.10", "nmap"),
+                                 ("nice ls -la", "ls"), ("timeout 5 ls", "ls")]:
+            with self.subTest(command=command):
+                self.assertEqual(self.classify(command)["programs"], [program])
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"
@@ -1636,6 +1692,7 @@ class TestPlanEnvelope(GateTestBase):
         self.assert_covered(self.replay())
         self.assert_not_covered(f"{self.replay()} && {self.replay()}", contains="2 runs of authz_replay")
         self.assert_not_covered(f"echo 1 2 3 | xargs {self.replay()}", contains="repeats")
+        self.assert_not_covered(f"echo 1 2 3 | xargs -n 1 {self.replay()}", contains="repeats")
 
     def test_23_burp_and_curl_loops(self) -> None:
         """A Burp send is one request and keeps its loop's gap; curl counts its URLs and refuses URL globbing."""

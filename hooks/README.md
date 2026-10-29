@@ -248,6 +248,12 @@ declared target; run that through `npx flow` (program `npx`, Tier 0).
 
 ## Target extraction
 
+Before that, each segment's program is found past environment assignments
+and prefix words (`sudo`, `timeout`, `nice`, `xargs`, `env`, `stdbuf`,
+`start`, ...) with their options and option values (`PREFIX_OPTIONS`), so
+`xargs -n 1 nmap` is `nmap`. A `script -c` or `env -S` string is classified
+as a wrapped shell.
+
 The gate finds URLs, IPv4 addresses and CIDRs, bracketed or bare IPv6
 addresses, dotted hostnames, and `localhost` in the command text. Tokens
 whose last label is a file extension (`scope.yaml`, `nmap-out.xml`) are

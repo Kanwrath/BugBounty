@@ -155,6 +155,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- Options after a prefix word no longer hide the real program: `xargs -n 1
+  nmap`, `timeout -s KILL 5 nmap`, `nice -n 5 nmap`, `sudo --user root
+  nmap`, `stdbuf -oL nmap`, `start /b nmap`, and their kin classified as
+  program `-n` (Tier 1) and could be allowed where Tier 1 is autonomous.
+  `script -c` and `env -S` command strings are classified as a wrapped
+  shell (`TestPrefixWords`).
 - The gate's plan-envelope step (Phase 2d, `docs/architecture.md` section
   4.2, gate edit 1.4a): a Tier 2 Bash command inside an approved plan's
   envelope is allowed and logged (`"reason": "plan envelope"`) in every

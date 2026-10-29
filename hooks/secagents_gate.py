@@ -148,6 +148,29 @@ ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PREFIX_WORDS = {"sudo", "doas", "time", "nohup", "env", "command", "exec", "nice", "ionice", "proxychains",
                 "proxychains4", "timeout", "builtin", "xargs", "stdbuf", "unbuffer", "script", "caffeinate",
                 "winpty", "runas", "start", "call"}
+# Prefix-word options that take a separate value (`xargs -n 1 nmap`), so the value is not read as the program.
+PREFIX_OPTIONS = {
+    "sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U", "-D", "-R", "--user", "--group", "--host", "--prompt",
+             "--role", "--type", "--other-user", "--chdir", "--chroot", "--close-from"},
+    "doas": {"-u", "-C"},
+    "xargs": {"-n", "-I", "-L", "-P", "-s", "-d", "-E", "-a", "-e", "--max-args", "--max-lines", "--max-procs",
+              "--max-chars", "--delimiter", "--eof", "--arg-file", "--process-slot-var"},
+    "timeout": {"-s", "-k", "--signal", "--kill-after"},
+    "nice": {"-n", "--adjustment"},
+    "ionice": {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"},
+    "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+    "env": {"-u", "-C", "--unset", "--chdir"},
+    "time": {"-f", "-o", "--format", "--output"},
+    "exec": {"-a"},
+    "proxychains": {"-f"},
+    "proxychains4": {"-f"},
+    "caffeinate": {"-t", "-w"},
+    "script": {"-E", "-I", "-O", "-B", "-T", "-m", "--echo", "--log-in", "--log-out", "--log-io", "--log-timing",
+               "--logging-format", "--output-limit"},
+}
+# Options whose value is a whole command line: classified as a wrapped shell (sh -c).
+PREFIX_COMMAND_OPTIONS = {"script": {"-c", "--command"}, "env": {"-S", "--split-string"}}
+WINDOWS_PREFIXES = {"start", "runas", "call"}  # take /switches
 STRIP_EXT = (".exe", ".py", ".sh", ".ps1", ".cmd", ".bat", ".pl", ".rb", ".js", ".com")
 
 # Repository scripts that send target traffic themselves. Run by a Python
@@ -954,16 +977,20 @@ def _program_and_args(segment: str) -> tuple[str, list[str]]:
         toks.pop(0)
     while toks and strip_ext(toks[0].replace("\\", "/").split("/")[-1]) in PREFIX_WORDS:
         word = strip_ext(toks.pop(0).replace("\\", "/").split("/")[-1])
+        # Skip the prefix word's options and their values; a command-string option becomes a wrapped shell.
+        while toks and ((toks[0].startswith("-") and (toks[0] != "-" or word == "env"))
+                        or (word in WINDOWS_PREFIXES and toks[0].startswith("/"))
+                        or (word == "env" and ENV_ASSIGN.match(toks[0]))):
+            flag = toks.pop(0)
+            name, eq, value = flag.partition("=")
+            if name in PREFIX_COMMAND_OPTIONS.get(word, set()):
+                line = value if eq else (toks.pop(0) if toks else "")
+                rest = toks if word == "env" else []  # env -S runs the string with the remaining arguments
+                return "sh", ["-c", " ".join([line, *rest]).strip()]
+            if not eq and name in PREFIX_OPTIONS.get(word, set()) and toks:
+                toks.pop(0)
         if word == "timeout" and toks and re.match(r"^\d", toks[0]):
             toks.pop(0)
-        if word == "sudo":
-            while toks and toks[0].startswith("-"):
-                flag = toks.pop(0)
-                if flag in {"-u", "-g"} and toks:
-                    toks.pop(0)
-        if word == "env":
-            while toks and ENV_ASSIGN.match(toks[0]):
-                toks.pop(0)
     if not toks:
         return "", []
     prog = strip_ext(toks[0].replace("\\", "/").split("/")[-1])
