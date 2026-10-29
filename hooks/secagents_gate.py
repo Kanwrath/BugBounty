@@ -46,6 +46,8 @@ Rules implemented (see conventions/shared-rules.md):
 * Control operators inside quotes do not split a command, and wallet keys,
   mnemonics, and auth headers are redacted before anything is logged.
 * Every non-Tier-0 decision is appended to <engagement>/approvals.log.
+* approvals.log and hunt.db are protected: an agent's Write, Edit, redirect,
+  sqlite3, or other write to either is denied in every mode (pre-write).
 * An "ask" becomes a "deny" when the session's permission_mode can answer
   prompts without a person (auto, bypassPermissions, ...); only the modes in
   tiers.json prompting_permission_modes keep it.
@@ -61,6 +63,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import fnmatch
 import functools
 import hashlib
 import ipaddress
@@ -1330,6 +1333,70 @@ def log_decision(scope: Scope | None, record: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Protected files (gate edit 1.4d): approvals.log is written only by this gate,
+# hunt.db only by scripts/hunt/db.py. Reading either is fine.
+# ---------------------------------------------------------------------------
+
+PROTECTED_NAMES = {"approvals.log", ".no-engagement-approvals.log", "hunt.db", "hunt.db-wal", "hunt.db-shm",
+                   "hunt.db-journal"}
+PROTECTED_SHORT_RE = re.compile(r"^approv~\d+\.log$")
+PROTECTED_MENTION_RE = re.compile(r"(?i)approvals\.log|hunt\.db|approv~\d+\.log")
+# Programs that only read the files they name.
+PROTECTED_READERS = {"cat", "head", "tail", "grep", "egrep", "fgrep", "wc", "jq", "sha256sum", "sha1sum", "md5sum",
+                     "shasum", "stat", "ls", "file", "du", "diff", "cmp", "get-content", "gc", "type",
+                     "select-string", "sls", "get-filehash", "get-item", "gi", "get-childitem", "gci", "dir",
+                     "test-path"}
+# Programs that run code from an argument or stdin, where a file name hides inside a string; python too
+# (PYTHON_RE), and a PowerShell .NET call such as [IO.File]::WriteAllText(...).
+CODE_PROGRAMS = {"node", "deno", "bun", "perl", "ruby", "php", "lua", "sqlite3", "sqlite", "sed", "awk", "gawk",
+                 "mawk", "osascript"}
+PROTECTED_REASON = ("approvals.log is the gate's audit trail and hunt.db is written only through "
+                    "scripts/hunt/db.py; an agent never writes either directly (protected file). If one needs "
+                    "repair, the operator does it in their own terminal.")
+
+
+def _protected_name(word: str) -> bool:
+    """True if a shell word or tool path names a protected file: by basename, case-insensitively, ignoring
+    trailing dots and spaces, an NTFS stream suffix, and an option prefix (--out=, -Path:), or as a glob."""
+    for part in re.split(r"[\\/=]", word.strip("'\""))[-1].split(":"):
+        p = part.rstrip(". ").lower()
+        if p in PROTECTED_NAMES or PROTECTED_SHORT_RE.match(p):
+            return True
+        if any(c in p for c in "*?[") and any(fnmatch.fnmatchcase(n, p) for n in PROTECTED_NAMES):
+            return True
+    return False
+
+
+def protected_write(command: str) -> str | None:
+    """Why the command may write approvals.log or hunt.db, else None."""
+    for seg in split_segments(strip_heredocs(command)):
+        prog, args = _program_and_args(seg)
+        inner = _inner_shell_command(prog, args)
+        if inner:
+            why = protected_write(inner)
+            if why:
+                return why
+            continue
+        # Redirects; a quoted word is never one.
+        raw = TOKEN_RE.findall(seg)
+        for i, tok in enumerate(raw):
+            at = tok.find(">")
+            if at < 0 or tok[:1] in "\"'":
+                continue
+            target = tok[at:].lstrip(">|&") or (raw[i + 1] if i + 1 < len(raw) else "")
+            if target and _protected_name(target):
+                return f"a redirect writes {target.strip(chr(39) + chr(34))}"
+        if prog not in PROTECTED_READERS:
+            hit = next((a for a in args if _protected_name(a)), None)
+            if hit:
+                return f"{prog or 'the command'} names {hit}"
+        code = PYTHON_RE.match(prog) or prog in CODE_PROGRAMS or prog.startswith("[") or "::" in prog
+        if code and not _is_local_repo_script(seg) and PROTECTED_MENTION_RE.search(command):
+            return f"{prog} runs code in a command that mentions approvals.log or hunt.db"
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Decisions
 # ---------------------------------------------------------------------------
 
@@ -1655,6 +1722,11 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
                   f"(conventions/shared-rules.md section 3). Command: {short}")
         return pre_response("deny", reason), {**base_log, "decision": "deny", "reason": cls["hard_stop"]}
 
+    why = protected_write(command)
+    if why:
+        reason = f"[secagents] Denied: {why}. {PROTECTED_REASON} Command: {short}"
+        return pre_response("deny", reason), {**base_log, "decision": "deny", "reason": "protected file"}
+
     verb = next((v for v in map(_plan_decision, split_segments(command)) if v), None)
     if verb:
         reason = (f"[secagents] Plan decisions are the operator's: run python scripts/hunt/db.py plan {verb} ... "
@@ -1876,6 +1948,31 @@ def handle_pre_bash(payload: dict[str, Any], tiers: dict[str, Any]) -> dict[str,
         scope, _ = load_scope(tiers)
         log_decision(scope, record)
     return response
+
+
+def handle_pre_write(payload: dict[str, Any], tiers: dict[str, Any]) -> dict[str, Any] | None:
+    """Deny Write, Edit, MultiEdit, and NotebookEdit on a protected file; say nothing about any other path,
+    so the normal permission prompt applies."""
+    args = payload.get("tool_input") or {}
+    path = str(args.get("file_path") or args.get("notebook_path") or "")
+    if not path:
+        return None
+    names = [path]
+    try:
+        p = Path(path)
+        if not p.is_absolute() and payload.get("cwd"):
+            p = Path(str(payload["cwd"])) / p
+        names.append(str(p.resolve()))  # a symlink to a protected file
+    except (OSError, RuntimeError, ValueError):
+        pass
+    if not any(_protected_name(n) for n in names):
+        return None
+    scope, _ = load_scope(tiers)
+    log_decision(scope, {"event": "pre", "tool": payload.get("tool_name"), "path": path,
+                         "session_id": payload.get("session_id"), "tool_use_id": payload.get("tool_use_id"),
+                         "engagement": scope.id if scope else None, "decision": "deny", "reason": "protected file"})
+    return pre_response("deny", f"[secagents] Denied: {payload.get('tool_name', 'a write')} to {path}. "
+                                f"{PROTECTED_REASON}")
 
 
 def handle_post_bash(payload: dict[str, Any], tiers: dict[str, Any]) -> dict[str, Any] | None:
@@ -2128,6 +2225,8 @@ def main(argv: list[str]) -> int:
         payload = read_payload()
         if mode == "pre-bash":
             emit(require_human(handle_pre_bash(payload, tiers), payload, tiers))
+        elif mode == "pre-write":
+            emit(handle_pre_write(payload, tiers))
         elif mode == "post-bash":
             emit(handle_post_bash(payload, tiers))
         elif mode == "mcp":
@@ -2142,7 +2241,7 @@ def main(argv: list[str]) -> int:
             sys.stderr.write(f"unknown mode: {mode}\n")
         return 0
     except Exception as exc:  # noqa: BLE001
-        if mode in {"pre-bash", "webfetch", "agent", "mcp"}:
+        if mode in {"pre-bash", "pre-write", "webfetch", "agent", "mcp"}:
             err = pre_response("ask", f"[secagents] approval gate error ({type(exc).__name__}: {exc}). "
                                       f"Fix hooks/ before continuing; approve only if you know the command is safe.")
             # A gate error must not become an unattended approval either.

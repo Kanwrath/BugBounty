@@ -179,6 +179,13 @@ All notable changes to this project are documented here. The format follows
   `tiers.json` `standing_read_programs`, not every user-agent program; the
   rate is checked against the lower of the approval's and the scope's cap
   (`TestPlanEnvelope` cases 14 and 18).
+- `approvals.log` and `hunt.db` are protected (gate edit 1.4d): an agent's
+  `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` on either (new hook mode
+  `pre-write`, wired in `.claude/settings.json`), a redirect to either, a
+  non-reader program naming either, or an interpreter (`sqlite3`, `python
+  -c`, `sed`, a PowerShell .NET call) in a command that mentions either is
+  denied in every permission mode and logged as `protected file`
+  (`TestProtectedFiles`).
 - Plans have no request budget: `max_requests`, `requests_sent`, and
   `db.py plan sent` are gone, so the gate's envelope step will only read
   `hunt.db` and an agent has no counter to refund. A plan is bounded by its

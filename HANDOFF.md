@@ -25,7 +25,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 182 run: OK; TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 186 run: OK; TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 147 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 has no pending gate changes left
@@ -136,7 +136,7 @@ front. One commit each:
 | 1.4a | Envelope for Bash commands: `TestPlanEnvelope` 01-05, 07-11, 13, 15, a new case 16, and the four SC-001 markers | **Done** |
 | 1.4b | Burp sends (`burp_send`): test 12, and a new case 17 for the real method | **Done** |
 | 1.4c | Standing approvals: test 14, and a new case 18 for the stricter rules | **Done** |
-| 1.4d | Deny agent writes (`Write`, `Edit`, shell redirects, `sqlite3`) to `approvals.log` and `hunt.db`, so 1.4e can trust the log | Spec and tests to write first |
+| 1.4d | Deny agent writes (`Write`, `Edit`, shell redirects, `sqlite3`) to `approvals.log` and `hunt.db`, so 1.4e can trust the log: `TestProtectedFiles` | **Done** |
 | 1.4e | `loops` in the plan schema (per activity: requests per run, runs, minimum gap), a volume line on `plan.py card`, and two gate checks: a command over the declared requests per run, or a covered command sooner than the declared gap after the last one under that plan (from `approvals.log`), is not covered | Spec and tests to write first |
 
 Without the budget the gate only reads `hunt.db`. Before the first send,
@@ -189,6 +189,26 @@ Known gap found on the way, not changed here: `wget --post-data`,
 `--body-data`, and `--method=PUT` are not classified as writes by
 `tiers.json`, so such a `wget` is Tier 1 and allowed without a plan in
 scope; `wget` is kept out of `standing_read_programs` for that reason.
+
+**1.4d as built** (`protected_write()` and `_protected_name()` after
+`log_decision()`; `handle_pre_write()` for the new `pre-write` hook mode,
+wired in `.claude/settings.json` for `Write|Edit|MultiEdit|NotebookEdit`
+and in `run-hook.sh`'s no-Python fallback). Protected names:
+`approvals.log`, `.no-engagement-approvals.log`, `hunt.db`, its `-wal`,
+`-shm`, and `-journal` files, and the 8.3 name `approv~N.log`, compared
+case-insensitively without trailing dots and spaces or a stream suffix.
+The write tools are denied on a protected path or resolved path; any
+other path gets no response, so the normal prompt applies. A Bash or
+PowerShell command is denied, after the hard stops and before every
+other check, when a redirect targets a protected file, a non-reader
+program names one (after `=` or `:`, or as a glob), or an interpreter
+that is not a local repository script runs in a command mentioning one
+(heredoc bodies and pipes included). `bash -c` and `powershell -Command`
+are unwrapped first. Each rule has a test that fails without it (checked
+by removing them one at a time). Known gaps: deleting or moving the
+whole engagement directory; a script file that writes them without
+naming them on the command line (a renamed copy of `db.py`); and a glob
+such as `rm build/*` is refused too, since `*` matches the names.
 
 ## Why the gate change is operator work
 

@@ -16,6 +16,7 @@ wrong or is manipulated by something it read.
 | Event | Matcher | Mode | What it does |
 |---|---|---|---|
 | `PreToolUse` | `Bash\|PowerShell` | `pre-bash` | Classifies the command, extracts targets, checks `scope.yaml`, returns `allow`, `ask`, or `deny`. Logs to `approvals.log`. |
+| `PreToolUse` | `Write\|Edit\|MultiEdit\|NotebookEdit` | `pre-write` | Denies a write to `approvals.log` or `hunt.db` (see "Protected files"); says nothing about any other path, so the normal permission prompt applies. |
 | `PostToolUse` | `Bash\|PowerShell` | `post-bash` | Appends an `executed` record for every Tier 1+ command that ran. |
 | `PreToolUse` | `WebFetch` | `webfetch` | Denies fetches of `out_of_scope` hosts; logs fetches of in-scope hosts; asks when `roe.required_user_agent` is set, because WebFetch cannot send it. |
 | `PreToolUse` | `mcp__burp__.*` | `mcp` | Gates Burp Suite MCP tools. `send_http1_request` and `send_http2_request` are rewritten as an equivalent `curl` and decided like one; Repeater and Intruder staging is refused for out-of-scope hosts; config editing and Collaborator payloads are denied. |
@@ -361,6 +362,34 @@ python -m unittest discover -s tests/hooks -v
 `executed`, `dispatch`), `tier`, `decision`, `reason`, `command`,
 `programs`, `targets`, `engagement`, `session_id`, `tool_use_id`. The log
 is never committed (the whole `engagements/` tree is gitignored).
+
+## Protected files
+
+`approvals.log` is written only by the gate and `hunt.db` only by
+`scripts/hunt/db.py` (gate edit 1.4d), so an agent cannot rewrite the
+record a plan's approval or a later frequency check rests on. Denied in
+every permission mode and logged as `"reason": "protected file"`:
+
+- `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` on a path whose name, or
+  whose resolved name (a symlink), is `approvals.log`,
+  `.no-engagement-approvals.log`, `hunt.db`, or a `hunt.db-wal`, `-shm`, or
+  `-journal` file. Names are compared case-insensitively, ignoring
+  trailing dots and spaces and an NTFS stream suffix; `APPROV~1.LOG` counts.
+- A shell redirect (`>`, `>>`, `2>`) to one of them.
+- Any program other than a reader (`cat`, `head`, `tail`, `grep`, `wc`,
+  `jq`, `sha256sum`, `ls`, `Get-Content`, ...) naming one as an argument,
+  including after `=` or `:` (`--out=approvals.log`) or as a matching glob
+  (`rm *.log`). `db.py` itself is not exempt from this.
+- An interpreter (`python`, `node`, `perl`, `ruby`, `php`, `sqlite3`,
+  `sed`, `awk`, a PowerShell `[Type]::Method` call) in a command whose text,
+  heredoc bodies included, mentions `approvals.log` or `hunt.db`, unless
+  that program is one of the repository's local scripts, whose quoted
+  arguments are data (`db.py note add --body "... approvals.log"`).
+
+Not caught: deleting or moving the whole engagement directory, and a
+script file that writes them without naming them on the command line
+(a renamed copy of `db.py`). Repairs are the operator's, in their own
+terminal, which this hook never sees.
 
 ## Installing globally
 

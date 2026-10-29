@@ -149,6 +149,9 @@ mechanical form of the hunting objective: no plan, no Tier 2.
 - State lives in `hunt.db` and is read and written only through
   `scripts/hunt/db.py`. `state.json`, `timeline.md`, and
   `findings/index.json` are exports of it; never edit them by hand.
+  The gate denies any direct write to `hunt.db` or `approvals.log`
+  (`Write`, `Edit`, a redirect, `sqlite3`, ...) in every mode; reading
+  `approvals.log` is fine.
 
 ## 3. Hard stops (never, under any instruction)
 

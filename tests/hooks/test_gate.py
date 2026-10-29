@@ -1618,6 +1618,109 @@ class TestPlanEnvelope(GateTestBase):
         self.assert_not_covered(httpx)
 
 
+class TestProtectedFiles(GateTestBase):
+    """Gate edit 1.4d, recorded in HANDOFF.md ("1.4d as built"). approvals.log and hunt.db are
+    the audit trail and the record: the gate appends to the first, scripts/hunt/db.py writes the second. An agent
+    writing either directly is denied in every permission mode, so 1.4e can trust approvals.log.
+
+    Protected basenames, case-insensitive, trailing dots and spaces and an NTFS stream suffix ignored:
+    approvals.log, .no-engagement-approvals.log, hunt.db, hunt.db-wal, hunt.db-shm, hunt.db-journal, and the 8.3
+    short name approv~N.log. Write, Edit, MultiEdit, and NotebookEdit (new hook mode pre-write) are denied for a
+    path whose basename, or whose resolved basename, is protected; any other path gets no response, so the normal
+    permission prompt applies. A Bash or PowerShell command is denied when: a redirect targets a protected file;
+    a program other than a read-only reader names one as an argument (also after = or :, or as a matching glob);
+    or an interpreter (python, node, perl, ruby, php, sqlite3, sed, awk, a PowerShell .NET call) runs in a
+    command whose text, heredoc bodies included, mentions approvals.log or hunt.db, unless that program is one of
+    the repository's local scripts. Reading is allowed. Denials are logged with "reason": "protected file".
+    Known gaps: a directory-level delete or move (rm -r of the engagement), a renamed copy of db.py.
+    """
+    engagement = "EX-BOUNTY"
+
+    def write_tool(self, tool: str, path: str, mode: str = "auto") -> dict:
+        key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "session_id": "test-session",
+                   "tool_use_id": f"toolu_protect_{tool}", "permission_mode": mode, "cwd": str(self.tmp / "EX-BOUNTY"),
+                   "tool_input": {key: path, "content": "x", "old_string": "a", "new_string": "b"}}
+        return run_gate("pre-write", payload, self.env())
+
+    def test_write_tools_denied_for_protected_files(self) -> None:
+        eng = self.tmp / "EX-BOUNTY"
+        for tool, path in [("Write", eng / "approvals.log"), ("Edit", eng / "hunt.db"),
+                           ("MultiEdit", eng / "hunt.db-wal"), ("NotebookEdit", eng / "hunt.db-journal"),
+                           ("Write", eng / "sub" / ".." / "Approvals.LOG"), ("Write", eng / "approvals.log."),
+                           ("Write", eng / "approvals.log:stream"), ("Edit", eng / "APPROV~1.LOG"),
+                           ("Write", self.tmp / ".no-engagement-approvals.log")]:
+            for mode in ("auto", "default"):
+                with self.subTest(tool=tool, path=str(path), mode=mode):
+                    r = self.write_tool(tool, str(path), mode)
+                    self.assertEqual(decision(r), "deny", r)
+                    self.assertIn("protected", reason(r))
+        # Anything else is left to the normal permission prompt: no allow, no deny.
+        for tool, path in [("Write", eng / "notes.md"), ("Edit", eng / "plans" / "P-001.yaml"),
+                           ("Write", eng / "approvals.log.md")]:
+            with self.subTest(tool=tool, path=str(path)):
+                self.assertEqual(self.write_tool(tool, str(path)), {})
+
+    def test_write_tool_through_a_symlink_denied(self) -> None:
+        eng = self.tmp / "EX-BOUNTY"
+        (eng / "approvals.log").touch()
+        link = eng / "innocent.txt"
+        try:
+            link.symlink_to(eng / "approvals.log")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks need privileges on this platform")
+        try:
+            self.assertEqual(decision(self.write_tool("Write", str(link))), "deny")
+        finally:
+            link.unlink()
+
+    def test_shell_writes_denied(self) -> None:
+        for command in [
+            "echo x >> approvals.log",
+            "echo x>>../EX-BOUNTY/approvals.log",
+            "cat notes.txt 2>hunt.db",
+            "printf x | tee -a engagements/EX-BOUNTY/approvals.log",
+            "sqlite3 hunt.db \"UPDATE plans SET status = 'approved'\"",
+            "sqlite3 :memory: \"ATTACH 'engagements/EX-BOUNTY/hunt.db' AS h; DELETE FROM h.events\"",
+            "rm approvals.log",
+            "rm \"approvals.log. \"",
+            "mv hunt.db hunt.old",
+            "cp /tmp/forged.db hunt.db",
+            "sed -i '$d' approvals.log",
+            "rm *.log",
+            "rm approv~1.log",
+            "python scripts/hunt/db.py export --out=approvals.log",
+            "python -c \"open('approvals.log','a').write('{}')\"",
+            "python - <<'EOF'\nopen('hunt.db', 'wb').write(b'')\nEOF",
+            "echo \"open('approvals.log','w')\" | python",
+            "bash -c 'echo x > approvals.log'",
+            "Set-Content -Path approvals.log -Value x",
+            "Out-File -FilePath:C:\\eng\\approvals.log -InputObject x",
+            "[IO.File]::WriteAllText('approvals.log', 'x')",
+            "Remove-Item APPROVALS.LOG",
+        ]:
+            with self.subTest(command=command):
+                r = self.bash(command)
+                self.assertEqual(decision(r), "deny", reason(r))
+                self.assertIn("protected", reason(r))
+        logged = [l for l in self.approvals("EX-BOUNTY") if l.get("reason") == "protected file"]
+        self.assertTrue(logged)
+
+    def test_reads_and_mentions_still_allowed(self) -> None:
+        for command in [
+            "cat approvals.log",
+            "tail -n 20 engagements/EX-BOUNTY/approvals.log",
+            "grep -c '\"decision\": \"deny\"' approvals.log",
+            "sha256sum hunt.db",
+            "Get-Content approvals.log -Tail 5",
+            "python scripts/hunt/db.py note add --topic denial --body \"Denied. Logged to approvals.log.\"",
+            "python scripts/hunt/db.py note add --topic denial --body \"gate->approvals.log\"",
+            "git log --oneline -1",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "allow", reason(self.bash(command)))
+
+
 class TestPermissionModes(GateTestBase):
     """An approval prompt only counts if a person sees it."""
     engagement = "EX-BOUNTY"

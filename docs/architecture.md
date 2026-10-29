@@ -59,7 +59,8 @@ flowchart LR
 ## 3. Data layer: `hunt.db` and `scripts/hunt/db.py`
 
 One SQLite database per engagement, `engagements/<id>/hunt.db`, touched only
-through `scripts/hunt/db.py`. SQLite is in the standard library, needs no
+through `scripts/hunt/db.py`; the gate denies any other write to it or to
+`approvals.log` (gate edit 1.4d). SQLite is in the standard library, needs no
 service, and gives transactions and a cross-process lock. The CLI is a Tier 0
 local repository script to the gate, so its quoted arguments are not matched
 against tier patterns.

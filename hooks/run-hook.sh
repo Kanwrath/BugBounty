@@ -21,7 +21,7 @@ elif command -v py >/dev/null 2>&1; then
   PY="py -3"
 else
   case "$MODE" in
-    pre-bash|webfetch|agent|mcp)
+    pre-bash|pre-write|webfetch|agent|mcp)
       printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[secagents] No Python 3 interpreter found for the approval gate. Install Python 3.10+ and run pip install -r requirements-dev.txt."}}'
       ;;
   esac
