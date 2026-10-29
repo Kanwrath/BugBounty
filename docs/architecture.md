@@ -323,7 +323,12 @@ marked expected-failure with a description.
 4. URL and host literals in header values are not targets; `Host` still is
    (**applied**: the header options of HTTP tools listed in `tiers.json`
    `header_flags`).
-5. Literals in the path of a URL whose host is third-party are not targets.
+5. Literals in the path of a URL whose host is third-party are not targets
+   (**already held**: anything inside a URL belongs to the URL's host, for
+   any host; pinned by `TestThirdPartyUrlLiterals`). 5b, found with it:
+   a URL's host must end at `?` and `#` as well as `/`. Today
+   `https://192.0.2.250?.example.test` is read as one host that matches
+   `*.example.test`, so the real host escapes the scope check.
 6. Literals in output file paths are not targets.
 7. OSINT hosts added to `third_party_default`: certspotter, hackertarget,
    `jldc.me`, `psbdmp.ws`, `api.bitbucket.org`.

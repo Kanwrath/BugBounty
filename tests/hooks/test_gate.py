@@ -794,6 +794,30 @@ class TestHeaderValues(GateTestBase):
                 self.assertEqual(decision(self.bash(command)), "deny")
 
 
+class TestThirdPartyUrlLiterals(GateTestBase):
+    """Phase 3 gate fix 5: a host or IP in the path or query of a URL is data for the URL's host (a lookup on an
+    enrichment API), not a second target. The URL's own host is still checked, and so is any literal outside it."""
+    engagement = "EX-PROD"
+
+    def test_literals_inside_a_third_party_url_are_not_targets(self) -> None:
+        for command in ["curl -s https://api.partner.test/lookup/corp.example.test",
+                        "curl -s 'https://api.partner.test/q?d=corp.example.test&ip=192.0.2.250'",
+                        "curl -s https://api.partner.test/q/192.0.2.250",
+                        "curl -s https://api.partner.test/q?ip=2001:db8::1",
+                        "curl -s https://api.partner.test/web/https://corp.example.test/",
+                        'curl -s "https://crt.sh/?q=%25.corp.example.test&output=json"']:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "allow")
+
+    def test_the_url_host_and_literals_outside_it_are_still_targets(self) -> None:
+        for command, expected in [("curl -s https://corp.example.test/q?d=api.partner.test", "deny"),
+                                  ("curl -s https://unrelated.example.org/q?d=api.partner.test", "ask"),
+                                  ("curl -s https://api.partner.test/q/x corp.example.test", "deny"),
+                                  ("curl -s https://api.partner.test/q/x 192.0.2.250", "deny")]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), expected)
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"
