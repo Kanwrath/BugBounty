@@ -1011,6 +1011,43 @@ def shell_unquote(text: str) -> str:
     return "".join(out)
 
 
+PS_SINGLE_QUOTES = "'\u2018\u2019\u201a\u201b"
+PS_DOUBLE_QUOTES = '"\u201c\u201d\u201e'
+PS_UNICODE_ESCAPE_RE = re.compile(r"u\{([0-9a-fA-F]{1,6})\}")
+
+
+def powershell_unquote(text: str) -> str:
+    """The text as PowerShell passes it: quotes (typographic ones too) removed, backtick escapes resolved.
+
+    A backtick outside single quotes escapes the next character, `u{...} is a code point, and a backtick at
+    the end of a line continues it. Read alongside the raw and shell_unquote() text (Phase 3 gate fix 5d).
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    quote = ""
+    while i < n:
+        ch = text[i]
+        if ch == "`" and quote != "'":
+            m = PS_UNICODE_ESCAPE_RE.match(text, i + 1)
+            if m and int(m.group(1), 16) <= 0x10FFFF:
+                out.append(chr(int(m.group(1), 16)))
+                i = m.end()
+                continue
+            nxt = text[i + 1:i + 3] if text[i + 1:i + 3] == "\r\n" else text[i + 1:i + 2]
+            out.append("" if nxt in ("\n", "\r\n") else nxt)
+            i += 1 + len(nxt)
+        elif not quote and ch in PS_SINGLE_QUOTES + PS_DOUBLE_QUOTES:
+            quote = "'" if ch in PS_SINGLE_QUOTES else '"'
+            i += 1
+        elif ch in (PS_SINGLE_QUOTES if quote == "'" else PS_DOUBLE_QUOTES if quote else ""):
+            quote = ""
+            i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def _head(items: list[str], n: int = 15) -> str:
     return ", ".join(items[:n]) + (f" (+{len(items) - n} more)" if len(items) > n else "")
 
@@ -1935,7 +1972,7 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
     keep = frozenset(scope.inside.apps | scope.outside.apps) if scope else frozenset()
     cls = classify(command, tiers, tlds, keep)
     text = drop_header_values(strip_heredocs(command), tiers)
-    targets = extract_targets(text + "\n" + shell_unquote(text), tlds, keep)
+    targets = extract_targets("\n".join([text, shell_unquote(text), powershell_unquote(text)]), tlds, keep)
     targets = drop_local_paths(command, targets, tiers, payload.get("cwd"))
     # Target lists in files (nmap -iL, httpx -l, sqlmap -r) are read and every
     # entry joins the command's targets, so the scope check covers them.

@@ -160,12 +160,14 @@ and SHA-256.
 
 ## Shell quoting
 
-Targets are read twice: from the command as written and from the command
-after shell quote removal (quotes, backslash escapes, line continuations,
+Targets are read from the command as written and from the command after
+shell quote removal (quotes, backslash escapes, line continuations,
 `$'...'`), which is what the program receives. So
 `https://app.example.test''.evil.test/` is checked as
-`app.example.test.evil.test`. Reading both only adds targets. PowerShell's
-backtick escape is not handled yet.
+`app.example.test.evil.test`. A third reading applies PowerShell's rules:
+backtick escapes, `` `u{...} ``, backtick line continuations, and
+typographic quotes. All three apply to every command whatever the tool
+name, and reading them all only adds targets.
 
 ## Header values
 

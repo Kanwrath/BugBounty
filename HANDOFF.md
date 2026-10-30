@@ -17,7 +17,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 | 2d | Gate envelope: allow in-plan Tier 2 in every permission mode | **Done** (gate edits 1.4a, 1.4b, 1.4c): `TestPlanEnvelope` cases 01-05 and 07-18 pass. See "Gate edit 1.4: order" |
 | 2e | `scripts/authz_replay.py --plan P-NNN` | **Done**, 9 tests in `test_authz_replay.py` plus a `check --plan` assertion in the gate's `TestAuthzReplay` |
 | 2f | `shared-rules.md` plans section, `hooks/README.md` plan paragraph, changelog for Phase 2 | **Done**; `docs/architecture.md` 4.2 marked "specified, not implemented" |
-| 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Fixes 1, 1b (`TestHardStops`), 2 (`TestPrefixWords`), 3 (`TestVersionAndHelp`), 4 (`TestHeaderValues`), and 5 (`TestThirdPartyUrlLiterals`, tests only: it already held) 5b (`TestUrlAuthority`), and 5c (`TestShellQuoting`) **done**; 5d (PowerShell backtick escapes inside a URL hide its host) next, then 6 and 7 |
+| 3 | Gate fixes 1 to 7 (`docs/architecture.md` section 7) | Fixes 1, 1b (`TestHardStops`), 2 (`TestPrefixWords`), 3 (`TestVersionAndHelp`), 4 (`TestHeaderValues`), and 5 (`TestThirdPartyUrlLiterals`, tests only: it already held) 5b (`TestUrlAuthority`), 5c (`TestShellQuoting`), and 5d (`TestPowerShellQuoting`) **done**; 6 and 7 next |
 | 4 | `scripts/hunt/{recon,roi,jsmap,flow,oob,probe}.py`, `common.py`, `conventions/roi-weights.json`, `oob_tokens` (db schema 2), `tiers.json` entries | **Done**, committed; 58 new script tests and 7 gate tests. Both gate entries applied: see "Phase 4 gate entries" |
 | 5 | Twelve agent prompts, `/hunt` skill, playbook, `conventions/handoffs.md`, `conventions/program.schema.json`, scenario SC-001, `validate.py` and `run_scenario.py` adjustments | **Done**, committed, and its gate entry applied: see "Phase 5 gate entry" |
 | 6 | End-to-end dry run | Not started |
@@ -25,7 +25,7 @@ in the working tree, uncommitted, awaiting the operator's review.
 Test status right now:
 
 ```bash
-python -m unittest discover -s tests/hooks      # 206 run: OK; TestShim skips where sh is not on PATH
+python -m unittest discover -s tests/hooks      # 208 run: OK; TestShim skips where sh is not on PATH
 python -m unittest discover -s tests/scripts    # 148 run: OK, 2 skipped (the probe and flow interlock tests skip once GATED_SCRIPTS lists them)
 python scripts/validate.py --strict             # OK
 python scripts/run_scenario.py --all            # 1/1; SC-001 has no pending gate changes left

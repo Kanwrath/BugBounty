@@ -166,6 +166,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- Targets are also read after PowerShell quote removal (Phase 3 gate fix
+  5d, `TestPowerShellQuoting`). Before, a backtick escape
+  (``curl.exe https://app.example.test`.evil.test/``), `` `u{...} ``, a
+  backtick line continuation, or typographic quotes hid the host the
+  client reaches.
 - Targets are also read from the command after shell quote removal
   (Phase 3 gate fix 5c, `TestShellQuoting`). Before,
   `curl https://app.example.test''.evil.test/`, a backslash or line

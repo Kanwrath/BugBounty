@@ -336,9 +336,12 @@ marked expected-failure with a description.
    `$'...'`), so `https://app.example.test''.evil.test/` and
    `https://app.example.test\.evil.test/` are checked as the host the client
    reaches. The raw text is still read, so this only adds targets. 5d,
-   found with 5c: PowerShell's backtick escape
-   (``https://app.example.test`.evil.test/``) still hides the host; it
-   needs PowerShell's own quote removal, chosen by the hook's tool name.
+   found with 5c (**applied**, `TestPowerShellQuoting`): targets are also
+   read after PowerShell quote removal (backtick escapes, `` `u{...} ``,
+   backtick line continuations, and typographic quotes), so
+   ``https://app.example.test`.evil.test/`` is checked as the host too. All
+   three readings apply to every command, whatever the tool name, so a
+   PowerShell command inside Bash (or the reverse) is covered.
 6. Literals in output file paths are not targets.
 7. OSINT hosts added to `third_party_default`: certspotter, hackertarget,
    `jldc.me`, `psbdmp.ws`, `api.bitbucket.org`.

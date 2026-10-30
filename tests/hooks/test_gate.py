@@ -880,6 +880,44 @@ class TestShellQuoting(GateTestBase):
                 self.assertEqual(decision(self.bash(command)), "allow")
 
 
+class TestPowerShellQuoting(GateTestBase):
+    """Phase 3 gate fix 5d: targets are also read after PowerShell quote removal, so its backtick escape (a
+    character, `u{...}, or a line continuation) and its typographic quotes cannot hide the host either."""
+    engagement = "EX-PROD"
+
+    def ps(self, command: str) -> dict:
+        payload = {"session_id": "test-session", "tool_use_id": "toolu_test", "cwd": str(REPO),
+                   "hook_event_name": "PreToolUse", "tool_name": "PowerShell",
+                   "tool_input": {"command": command, "description": "test"}}
+        return run_gate("pre-bash", payload, self.env())
+
+    def test_escaped_hosts_are_checked(self) -> None:
+        for command, expected in [("curl.exe -s https://app.example.test`.unrelated.example.org/", "ask"),
+                                  ('curl.exe -s "https://app.example.test`.unrelated.example.org/"', "ask"),
+                                  ("curl.exe -s https://192.0.2.2`50/", "deny"),
+                                  ("curl.exe -s https://app.example.test`u{2e}unrelated.example.org/", "ask"),
+                                  ("curl.exe -s https://192.0.2.2`u{35}0/", "deny"),
+                                  ("iwr https://app.example.test`\n.unrelated.example.org/", "ask"),
+                                  ("iwr https://app.example.test`\r\n.unrelated.example.org/", "ask"),
+                                  ("curl.exe -s \u2018https://corp.example.test/\u2019", "deny"),
+                                  ("curl.exe -s \u201chttps://corp.example.test/\u201d", "deny"),
+                                  ("curl.exe -s https://192.0.2.2\u2018\u201950/", "deny"),
+                                  ("curl.exe -s https://192.0.2.2\u201a\u201b50/", "deny"),
+                                  ("curl.exe -s https://192.0.2.2\u201c\u201d50/", "deny"),
+                                  ("curl.exe -s https://192.0.2.2\u201e\u201d50/", "deny")]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.ps(command)), expected)
+
+    def test_literal_backticks_and_ordinary_quoting_are_unchanged(self) -> None:
+        for command in ["curl.exe -s 'https://app.example.test`.unrelated.example.org/'",
+                        "curl.exe -s -A \"it's\" 'https://app.example.test`.unrelated.example.org/'",
+                        'curl.exe -s "https://app.example.test/?q=1"',
+                        "iwr -Uri https://app.example.test/ -OutFile out.html",
+                        "curl.exe -s https://app.example.test/`u{FFFFFF}"]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.ps(command)), "allow")
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"
