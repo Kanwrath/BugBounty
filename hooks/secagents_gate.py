@@ -198,6 +198,7 @@ IPV4_RE = re.compile(r"(?<![\d.])((?:\d{1,3}\.){3}\d{1,3})(?:/(\d{1,2}))?(?!\d)"
 IPV6_RE = re.compile(r"\[([0-9a-fA-F:.]+)\]|(?<![\w:])((?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4})(?![\w:])")
 HOST_RE = re.compile(r"(?<![\w./\-\\])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62})(?![\w\-])", re.I)
 LOCALHOST_RE = re.compile(r"(?<![\w.-])localhost(?![\w.-])", re.I)
+NET_DEVICE_TARGET_RE = re.compile(r"/dev/(?:tcp|udp)/([^/\s'\"<>`;|&()]+)/")
 VAR_RE = re.compile(r"\$\{?[A-Za-z_]|%[A-Za-z_][A-Za-z0-9_]*%|\$env:|\$\(")
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
@@ -666,6 +667,18 @@ def extract_targets(command: str, tlds: frozenset[str] | None = None,
         # API call, for example) belongs to the URL's host, not to a second target.
         url_spans.append((m.start(), m.end()))
 
+    # Bash connects for /dev/tcp/HOST/PORT and /dev/udp/HOST/PORT, so HOST is a target in any form, and an
+    # address there is not a range (Phase 3 gate fix 6b).
+    for m in NET_DEVICE_TARGET_RE.finditer(text):
+        host = m.group(1).lower()
+        try:
+            ipaddress.ip_address(host)
+            kind = "ip"
+        except ValueError:
+            kind = "host"
+        targets.setdefault(f"{kind}:{host}", {"kind": kind, "value": host, "host": host})
+        url_spans.append((m.start(), m.end()))
+
     def inside_url(pos: int) -> bool:
         return any(s <= pos < e for s, e in url_spans)
 
@@ -932,7 +945,7 @@ HEADER_VALUE_RE = re.compile(r"^\s*[A-Za-z0-9!#%&*+.^_|~-]+\s*:(?!//)")
 ROUTING_HEADER_RE = re.compile(r"(?i)(?<![-_])host\s*:")
 # An output redirection (>, >>, 2>, &>, *>, >|) with its file attached or in the next word.
 REDIRECT_RE = re.compile(r"^(?:\d|&|\*)?>>?\|?(.*)$")
-NET_DEVICE_RE = re.compile(r"^/dev/(?:tcp|udp)/")
+NET_DEVICE_RE = re.compile(r"/dev/(?:tcp|udp)/")
 
 
 def drop_data_values(command: str, tiers: dict[str, Any]) -> str:
@@ -1476,6 +1489,9 @@ def classify(command: str, tiers: dict[str, Any], tlds: frozenset[str] | None = 
     for pat in tiers.get("tier1_patterns", []):
         if re.search(pat["pattern"], pattern_cmd, re.S):
             bump(1, pat["reason"])
+    # Bash opens a connection for a /dev/tcp or /dev/udp path whatever the program (Phase 3 gate fix 6b).
+    if NET_DEVICE_RE.search(shell_unquote(pattern_cmd)):
+        bump(1, "a /dev/tcp or /dev/udp redirection opens a network connection")
 
     # If the only reason for tier 3 is a scope-sensitive pattern (for example
     # a POST request), the tier applies to in-scope or unknown targets only;

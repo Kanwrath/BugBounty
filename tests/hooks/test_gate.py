@@ -969,12 +969,44 @@ class TestOutputPaths(GateTestBase):
                         f"ssh -o ProxyCommand=x {o}", f"curl -s https://app.example.test/ -K {o}"]:
             with self.subTest(command=command):
                 self.assertEqual(decision(self.bash(command)), "deny")
-        # The address stays a target; the gate reads 192.0.2.250/80 as a malformed range, so it asks rather than
-        # denies (6b, recorded in docs/architecture.md).
         for command in ["curl -s https://app.example.test/ > /dev/tcp/192.0.2.250/80",
                         "curl -s https://app.example.test/ >/dev/udp/192.0.2.250/53"]:
             with self.subTest(command=command):
                 self.assertNotEqual(decision(self.bash(command)), "allow")
+
+
+class TestNetworkRedirections(GateTestBase):
+    """Phase 3 gate fix 6b: Bash opens a connection for /dev/tcp/HOST/PORT and /dev/udp/HOST/PORT whatever the
+    program, so the command is at least Tier 1 and HOST is a target: a name of any form, an IPv4 or IPv6 address,
+    never an address range."""
+    engagement = "EX-PROD"
+
+    def test_network_redirections_are_scope_checked(self) -> None:
+        for command, expected in [("echo x > /dev/tcp/192.0.2.250/80", "deny"),
+                                  ("echo x > /dev/udp/192.0.2.250/53", "deny"),
+                                  ("cat < /dev/tcp/192.0.2.250/80", "deny"),
+                                  ("exec 3<>/dev/tcp/corp.example.test/443", "deny"),
+                                  ("echo x > /dev/tcp/CORP.Example.test/80", "deny"),
+                                  ('echo x > "/dev/tcp/corp.example.test/80"', "deny"),
+                                  ("echo x > /dev/t''cp/192.0.2.250/80", "deny"),
+                                  ("curl -s https://app.example.test/ > /dev/tcp/192.0.2.250/80", "deny"),
+                                  ("echo x > /dev/tcp/unrelated.example.org/80", "ask"),
+                                  ("echo x > /dev/tcp/intranet/80", "ask"),
+                                  ("echo x > /dev/tcp/2001:db8::1/80", "ask"),
+                                  ("echo x > /dev/tcp/app.example.test/443", "allow"),
+                                  ("echo x > /dev/tcp/192.0.2.10/80", "allow")]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), expected)
+
+    def test_hosts_are_logged_lowercased(self) -> None:
+        proc = subprocess.run([sys.executable, str(GATE), "classify", "echo x > /dev/tcp/APP.Example.test/443"],
+                              capture_output=True, text=True, env={**os.environ, **self.env()}, timeout=60, check=False)
+        self.assertEqual(json.loads(proc.stdout)["log"]["targets"], ["app.example.test"])
+
+    def test_other_dev_paths_are_local(self) -> None:
+        for command in ["ls /dev/", "echo x > /dev/null", "echo x > dev/tcp.txt", "cat /dev/urandom | head -c 8"]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "allow")
 
 
 class TestLocalFalsePositives(GateTestBase):

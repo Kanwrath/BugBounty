@@ -172,6 +172,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- A `/dev/tcp/HOST/PORT` or `/dev/udp/HOST/PORT` path, which Bash turns
+  into a connection, makes the command at least Tier 1 whatever the program,
+  and HOST is a target in any form (Phase 3 gate fix 6b,
+  `TestNetworkRedirections`). Before, `echo x > /dev/tcp/192.0.2.250/80`
+  was allowed, a host name there was not seen, and an address there was
+  read as a malformed range.
 - Targets are also read after PowerShell quote removal (Phase 3 gate fix
   5d, `TestPowerShellQuoting`). Before, a backtick escape
   (``curl.exe https://app.example.test`.evil.test/``), `` `u{...} ``, a

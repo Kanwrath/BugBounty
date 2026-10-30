@@ -346,11 +346,11 @@ marked expected-failure with a description.
    `TestOutputPaths`: the output options in `tiers.json` `output_flags`,
    redirections, and `tee`'s files; a redirection to `/dev/tcp` or
    `/dev/udp` and a segment with process substitution are left whole).
-   6b, found with it: a Bash redirection to `/dev/tcp/HOST/PORT` opens a
-   connection from any program, but a Tier 0 program's targets are not
-   scope-checked (`echo x > /dev/tcp/192.0.2.250/80` is allowed), a host
-   name after `/dev/tcp/` is not extracted at all, and an address there is
-   read as the malformed range `192.0.2.250/80`.
+   6b, found with it (**applied**, `TestNetworkRedirections`): a
+   `/dev/tcp/HOST/PORT` or `/dev/udp/HOST/PORT` path makes the command at
+   least Tier 1 whatever the program, and HOST is a target in any form (a
+   single-label name, IPv4, IPv6), never an address range. Before,
+   `echo x > /dev/tcp/192.0.2.250/80` was allowed.
 7. OSINT hosts added to `third_party_default`: certspotter, hackertarget,
    `jldc.me`, `psbdmp.ws`, `api.bitbucket.org`.
 8. Plan envelope support (section 4.2) and standing approvals.

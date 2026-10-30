@@ -177,7 +177,9 @@ listed per program in `tiers.json` `output_flags` (`curl -o`/`-D`/`-c`,
 `wget -O`, `nmap -oA`, `nuclei -o`, `iwr -OutFile`, ...); redirections
 (`>`, `>>`, `2>`, `&>`, `*>`) and `tee`'s files count too. A redirection to
 `/dev/tcp` or `/dev/udp` opens a connection, so it stays a target, and a
-segment with process substitution (`>(...)`, `<(...)`) is left whole. An
+segment with process substitution (`>(...)`, `<(...)`) is left whole.
+Any `/dev/tcp/HOST/PORT` or `/dev/udp/HOST/PORT` path makes the command at
+least Tier 1, whatever the program, with HOST as a target. An
 option word that starts with `-` is never taken as the output path.
 
 ## Header values
