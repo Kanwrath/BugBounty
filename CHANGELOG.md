@@ -166,6 +166,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- Targets are also read from the command after shell quote removal
+  (Phase 3 gate fix 5c, `TestShellQuoting`). Before,
+  `curl https://app.example.test''.evil.test/`, a backslash or line
+  continuation in the host, and `$'...'` escapes such as `\x2e` hid the host
+  curl reaches. The raw text is still read too, so this only adds targets.
 - A URL's host ends at `?` and `#` as well as `/`, and follows any
   `userinfo@` (Phase 3 gate fix 5b, `TestUrlAuthority`). Before,
   `curl https://192.0.2.250?.example.test` was read as one host matching

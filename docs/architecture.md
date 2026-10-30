@@ -330,10 +330,15 @@ marked expected-failure with a description.
    well as `/`, and follows any `userinfo@`. Before,
    `https://192.0.2.250?.example.test` was one host matching
    `*.example.test`, and in `https://app.example.test@192.0.2.250/` the
-   userinfo was taken for the host. 5c, found with 5b: shell quoting and
-   backslashes inside a URL (`https://app.example.test''.evil.test/`,
-   `https://app.example.test\.evil.test/`) still hide the host the
-   client reaches.
+   userinfo was taken for the host. 5c, found with 5b (**applied**,
+   `TestShellQuoting`): targets are also read from the command after shell
+   quote removal (quotes, backslash escapes and line continuations,
+   `$'...'`), so `https://app.example.test''.evil.test/` and
+   `https://app.example.test\.evil.test/` are checked as the host the client
+   reaches. The raw text is still read, so this only adds targets. 5d,
+   found with 5c: PowerShell's backtick escape
+   (``https://app.example.test`.evil.test/``) still hides the host; it
+   needs PowerShell's own quote removal, chosen by the hook's tool name.
 6. Literals in output file paths are not targets.
 7. OSINT hosts added to `third_party_default`: certspotter, hackertarget,
    `jldc.me`, `psbdmp.ws`, `api.bitbucket.org`.

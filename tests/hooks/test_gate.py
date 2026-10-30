@@ -850,6 +850,36 @@ class TestUrlAuthority(GateTestBase):
                 self.assertEqual(decision(self.bash(command)), "allow")
 
 
+class TestShellQuoting(GateTestBase):
+    """Phase 3 gate fix 5c: targets are also read from the words the shell passes, after quote removal, so quotes
+    or a backslash spliced into a URL or host cannot hide the host the client reaches. The raw text is still read
+    too, so this only adds targets."""
+    engagement = "EX-PROD"
+
+    def test_spliced_hosts_are_checked(self) -> None:
+        for command, expected in [("curl -s https://app.example.test''.unrelated.example.org/", "ask"),
+                                  ('curl -s "https://app.example.test".unrelated.example.org/', "ask"),
+                                  ("curl -s https://app.example.test\\.unrelated.example.org/", "ask"),
+                                  ("curl -s https://app.example.test\\\n.unrelated.example.org/", "ask"),
+                                  ('curl -s "https://app.example.test\\\n.unrelated.example.org/"', "ask"),
+                                  ("curl -s https://192.0.2.2''50/", "deny"),
+                                  ("curl -s corp.example.te''st", "deny"),
+                                  ('curl -s corp.exam"ple".test', "deny"),
+                                  ("curl -s $'https://corp\\x2eexample.test/'", "deny"),
+                                  ("curl -s $'https://corp\\056example.test/'", "deny")]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), expected)
+
+    def test_ordinary_quoting_is_unchanged(self) -> None:
+        for command in ['curl -s "https://app.example.test/?q=1"',
+                        "curl -s https://app.example.test/'?q=a b'",
+                        "curl -s 'https://api.partner.test/q?d=corp.example.test'",
+                        "curl -s 'https://app.example.test/'\"x\"",
+                        "curl -s $'https://app.example.test/\\n'"]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "allow")
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"

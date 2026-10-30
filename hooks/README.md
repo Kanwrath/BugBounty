@@ -158,6 +158,15 @@ path in a variable, more than 1 MB, or more than 20,000 entries is denied
 too. The prompt and `approvals.log` record each file's path, entry count,
 and SHA-256.
 
+## Shell quoting
+
+Targets are read twice: from the command as written and from the command
+after shell quote removal (quotes, backslash escapes, line continuations,
+`$'...'`), which is what the program receives. So
+`https://app.example.test''.evil.test/` is checked as
+`app.example.test.evil.test`. Reading both only adds targets. PowerShell's
+backtick escape is not handled yet.
+
 ## Header values
 
 A URL or host in a request header (`curl -H "Referer: https://..."`) is

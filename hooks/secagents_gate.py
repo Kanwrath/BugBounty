@@ -62,6 +62,7 @@ silent allow.
 from __future__ import annotations
 
 import base64
+import codecs
 import datetime as dt
 import fnmatch
 import functools
@@ -962,6 +963,52 @@ def drop_header_values(command: str, tiers: dict[str, Any]) -> str:
         out.append(" ".join(kept))
     # Unchanged commands keep their exact text.
     return "\n".join(out) if changed else command
+
+
+def shell_unquote(text: str) -> str:
+    """The text as the shell passes it to programs: quotes removed, backslash escapes and $'...' resolved.
+
+    Operators and spacing stay, so word boundaries do not move; $VAR and $(...) are not expanded. Targets are
+    read from this as well as the raw text, so quotes or a backslash spliced into a host cannot hide the host the
+    client reaches (Phase 3 gate fix 5c).
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            out.append("" if text[i + 1:i + 2] == "\n" else text[i + 1:i + 2])
+            i += 2
+        elif ch == "$" and text[i + 1:i + 2] == "'":
+            j = i + 2
+            while j < n and text[j] != "'":
+                j += 2 if text[j] == "\\" else 1
+            body = text[i + 2:j]
+            try:
+                body = codecs.decode(body, "unicode_escape")
+            except (UnicodeError, ValueError):
+                pass
+            out.append(body)
+            i = j + 1
+        elif ch == "'":
+            j = text.find("'", i + 1)
+            j = n if j < 0 else j
+            out.append(text[i + 1:j])
+            i = j + 1
+        elif ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and text[j + 1:j + 2] in ("$", "`", '"', "\\", "\n"):
+                    out.append("" if text[j + 1] == "\n" else text[j + 1])
+                    j += 2
+                else:
+                    out.append(text[j])
+                    j += 1
+            i = j + 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 def _head(items: list[str], n: int = 15) -> str:
@@ -1887,7 +1934,8 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
     tlds = known_tlds(scope)
     keep = frozenset(scope.inside.apps | scope.outside.apps) if scope else frozenset()
     cls = classify(command, tiers, tlds, keep)
-    targets = extract_targets(drop_header_values(strip_heredocs(command), tiers), tlds, keep)
+    text = drop_header_values(strip_heredocs(command), tiers)
+    targets = extract_targets(text + "\n" + shell_unquote(text), tlds, keep)
     targets = drop_local_paths(command, targets, tiers, payload.get("cwd"))
     # Target lists in files (nmap -iL, httpx -l, sqlmap -r) are read and every
     # entry joins the command's targets, so the scope check covers them.
