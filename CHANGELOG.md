@@ -131,6 +131,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A file the command writes is not a target, even when its name looks
+  like a host (`curl -o corp.example.test`, `nmap -oA`, `> file`,
+  `| tee file`, `iwr -OutFile`): the output options are listed per program
+  in the new `tiers.json` `output_flags`. A redirection to `/dev/tcp` or
+  `/dev/udp` and a segment with process substitution are left whole
+  (Phase 3 gate fix 6, `TestOutputPaths`).
 - A URL, host, or IP in a header value of an HTTP tool (`curl -H "Referer:
   https://..."`, `nuclei -header`, `sqlmap --headers`, and the other
   options in the new `tiers.json` `header_flags`) is no longer a target. A

@@ -918,6 +918,65 @@ class TestPowerShellQuoting(GateTestBase):
                 self.assertEqual(decision(self.ps(command)), "allow")
 
 
+class TestOutputPaths(GateTestBase):
+    """Phase 3 gate fix 6: a file the command writes (an output option, a redirection, tee) is not a target, even
+    when its name looks like a host. A redirection to /dev/tcp or /dev/udp opens a connection, so it stays, and so
+    does any option that is not an output option of that program (curl -O takes no file; arjun -oB is a proxy)."""
+    engagement = "EX-PROD"
+    OUT = "corp.example.test"
+
+    def test_output_files_are_not_targets(self) -> None:
+        o = self.OUT
+        url = "https://app.example.test/"
+        allow = [f"curl -s {url} -o {o}", f"curl -s {url} --output {o}", f"curl -s {url} --output={o}",
+                 f"curl -s {url} -D {o} -o x.html", f"curl -s {url} --dump-header {o}", f"curl -s {url} -c {o}",
+                 f"curl -s {url} --cookie-jar {o}", f"curl -s {url} --trace {o}", f"curl -s {url} --trace-ascii {o}",
+                 f"wget -q {url} -O {o}", f"wget -q {url} --output-document {o}", f"wget -q {url} -o {o}",
+                 f"wget -q {url} --output-file {o}", f"wget -q {url} -P {o}", f"wget -q {url} --directory-prefix {o}",
+                 f"curl -s {url} > {o}", f"curl -s {url} >> {o}", f"curl -s {url} >{o}", f"curl -s {url} 2> {o}",
+                 f"curl -s {url} &> {o}", f"curl -s {url} | tee {o}", f"curl -s {url} | tee -a {o} {o}.b",
+                 f"curl -s {url} | sudo tee {o}", f'curl -s {url} -o "{o}"',
+                 f"Invoke-WebRequest {url} -OutFile {o}", f"iwr {url} -OutFile {o}", f"iwr {url} -outfile {o}",
+                 f"irm {url} -OutFile {o}", f"Invoke-RestMethod {url} -OutFile {o}", f"iwr {url} *> {o}",
+                 f"Invoke-WebRequest {url} -outfile {o}", f"irm {url} -outfile {o}",
+                 f"Invoke-RestMethod {url} -outfile {o}"]
+        ask = [f"nmap -sV 192.0.2.10 -o{x} {o}" for x in "NXGAS"]
+        ask += [f"masscan 192.0.2.10 -p443 -o{x} {o}" for x in "XGJLB"]
+        ask += [f"masscan 192.0.2.10 -p443 --output-filename {o}"]
+        ask += [f"{p} -u {url} {flag} {o}" for p, flags in [
+            ("nuclei", ["-o", "-output"]), ("httpx", ["-o", "-output", "-srd", "-store-response-dir"]),
+            ("ffuf", ["-o", "-od"]), ("katana", ["-o", "-output", "-srd"]), ("feroxbuster", ["-o", "--output"]),
+            ("dirsearch", ["-o", "--output"]), ("sqlmap", ["--output-dir"]), ("arjun", ["-o", "-oJ", "-oT"]),
+            ("wpscan --url", ["-o", "--output"]), ("nikto -h", ["-o", "-output"])] for flag in flags]
+        ask += [f"gobuster dir -u {url} -w w.txt {f} {o}" for f in ["-o", "--output"]]
+        ask += [f"subfinder -d app.example.test {f} {o}" for f in ["-o", "-output", "-oD"]]
+        ask += [f"echo app.example.test | dnsx {f} {o}" for f in ["-o", "-output"]]
+        ask += [f"naabu -host 192.0.2.10 {f} {o}" for f in ["-o", "-output"]]
+        ask += [f"gospider -s {url} {f} {o}" for f in ["-o", "--output"]]
+        for command, expected in [(c, "allow") for c in allow] + [(c, "ask") for c in ask]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), expected)
+
+    def test_connections_and_other_options_are_still_targets(self) -> None:
+        o = self.OUT
+        for command in [f"curl -s -O https://{o}/x", f"curl -s -o x.html {o}", f"curl -s https://{o}/ -o x.html",
+                        f"curl -s -o --url=https://{o}/", f"wget -q -O x.html https://{o}/",
+                        f"curl -s --output=x.html https://{o}/", f"curl -s >x.txt https://{o}/",
+                        f"curl -s https://app.example.test/ | tee >(nc {o} 80)",
+                        f"curl -s https://app.example.test/ | tee <(nc {o} 80)",
+                        f"curl -s https://app.example.test/ > >(nc {o} 80)",
+                        f"arjun -u https://app.example.test/ -oB {o}:8080",
+                        f"ssh -o ProxyCommand=x {o}", f"curl -s https://app.example.test/ -K {o}"]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "deny")
+        # The address stays a target; the gate reads 192.0.2.250/80 as a malformed range, so it asks rather than
+        # denies (6b, recorded in docs/architecture.md).
+        for command in ["curl -s https://app.example.test/ > /dev/tcp/192.0.2.250/80",
+                        "curl -s https://app.example.test/ >/dev/udp/192.0.2.250/53"]:
+            with self.subTest(command=command):
+                self.assertNotEqual(decision(self.bash(command)), "allow")
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"

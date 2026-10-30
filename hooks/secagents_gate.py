@@ -930,37 +930,50 @@ def targets_from_files(command: str, tiers: dict[str, Any], cwd: str | None) -> 
 WORD_RE = re.compile(r"""(?:[^\s"']+|"[^"]*"|'[^']*')+""")
 HEADER_VALUE_RE = re.compile(r"^\s*[A-Za-z0-9!#%&*+.^_|~-]+\s*:(?!//)")
 ROUTING_HEADER_RE = re.compile(r"(?i)(?<![-_])host\s*:")
+# An output redirection (>, >>, 2>, &>, *>, >|) with its file attached or in the next word.
+REDIRECT_RE = re.compile(r"^(?:\d|&|\*)?>>?\|?(.*)$")
+NET_DEVICE_RE = re.compile(r"^/dev/(?:tcp|udp)/")
 
 
-def drop_header_values(command: str, tiers: dict[str, Any]) -> str:
-    """The command without the header values of HTTP tools (tiers.json header_flags), for target extraction.
+def drop_data_values(command: str, tiers: dict[str, Any]) -> str:
+    """The command without words that are data rather than targets, for target extraction.
 
-    A Referer or Origin URL is sent to the request's target, not contacted (Phase 3 gate fix 4). A value naming
-    Host, which can route the request, stays, and so does one that is not a `Name: value` header. Command
-    substitution in a value is its own segment, so its targets stay too.
+    Header values of HTTP tools (tiers.json header_flags, Phase 3 gate fix 4): a Referer or Origin URL is sent to
+    the request's target, not contacted. A value naming Host, which can route the request, stays, and so does one
+    that is not a `Name: value` header. Output files (output_flags, redirections, tee's files; fix 6): a file
+    written is not contacted, but a redirection to /dev/tcp or /dev/udp opens a connection, so it stays, and a
+    segment with process substitution is left whole. Command substitution is its own segment, so its targets stay.
     """
-    flag_map = {k: set(v) for k, v in tiers.get("header_flags", {}).items()}
+    header_map = {k: set(v) for k, v in tiers.get("header_flags", {}).items()}
+    output_map = {k: set(v) for k, v in tiers.get("output_flags", {}).items()}
     out: list[str] = []
     changed = False
     for seg in split_segments(command):
-        flags = flag_map.get(_program_and_args(seg)[0])
-        if not flags:
-            out.append(seg)
-            continue
+        prog = _program_and_args(seg)[0]
+        headers, outputs = header_map.get(prog, set()), output_map.get(prog, set())
         words = WORD_RE.findall(seg)
         kept: list[str] = []
         i = 0
-        while i < len(words):
+        while i < len(words) and ">(" not in seg and "<(" not in seg:
             name, eq, value = words[i].partition("=")
             raw = value if eq else (words[i + 1] if i + 1 < len(words) else "")
             raw = raw.replace('"', "").replace("'", "")
-            if name in flags and HEADER_VALUE_RE.match(raw) and not ROUTING_HEADER_RE.search(raw):
-                i += 1 if eq else 2
-                changed = True
+            redirect = REDIRECT_RE.match(words[i])
+            if name in headers and HEADER_VALUE_RE.match(raw) and not ROUTING_HEADER_RE.search(raw):
+                skip = 1 if eq else 2
+            elif name in outputs and not raw.startswith("-"):
+                skip = 1 if eq else 2
+            elif redirect and not NET_DEVICE_RE.match(redirect.group(1) or raw):
+                skip = 1 if redirect.group(1) else 2
+            elif prog == "tee":
+                skip = 1
+            else:
+                kept.append(words[i])
+                i += 1
                 continue
-            kept.append(words[i])
-            i += 1
-        out.append(" ".join(kept))
+            i += skip
+            changed = True
+        out.append(" ".join(kept + words[i:]))
     # Unchanged commands keep their exact text.
     return "\n".join(out) if changed else command
 
@@ -1971,7 +1984,7 @@ def decide_command(command: str, tiers: dict[str, Any], payload: dict[str, Any])
     tlds = known_tlds(scope)
     keep = frozenset(scope.inside.apps | scope.outside.apps) if scope else frozenset()
     cls = classify(command, tiers, tlds, keep)
-    text = drop_header_values(strip_heredocs(command), tiers)
+    text = drop_data_values(strip_heredocs(command), tiers)
     targets = extract_targets("\n".join([text, shell_unquote(text), powershell_unquote(text)]), tlds, keep)
     targets = drop_local_paths(command, targets, tiers, payload.get("cwd"))
     # Target lists in files (nmap -iL, httpx -l, sqlmap -r) are read and every
