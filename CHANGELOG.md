@@ -166,6 +166,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- A URL's host ends at `?` and `#` as well as `/`, and follows any
+  `userinfo@` (Phase 3 gate fix 5b, `TestUrlAuthority`). Before,
+  `curl https://192.0.2.250?.example.test` was read as one host matching
+  `*.example.test` and allowed, and in `https://app.example.test@192.0.2.250/`
+  the userinfo was checked instead of the host the client reaches.
 - Shell loops and conditionals classify by the programs in their body
   (Phase 3 gate fix 2): `for h in ...; do nmap $h; done` was Tier 1 with
   unknown programs `for`, `do`, `done`, and missed `nmap`. Keywords (`do`,

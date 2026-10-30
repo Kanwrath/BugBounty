@@ -818,6 +818,38 @@ class TestThirdPartyUrlLiterals(GateTestBase):
                 self.assertEqual(decision(self.bash(command)), expected)
 
 
+class TestUrlAuthority(GateTestBase):
+    """Phase 3 gate fix 5b: a URL's host ends at ?, #, and / and follows any userinfo@, as the client reads it.
+    Before, https://192.0.2.250?.example.test was one host matching *.example.test, and in
+    https://app.example.test@192.0.2.250/ the userinfo was taken for the host, so the real host escaped scope."""
+    engagement = "EX-PROD"
+
+    def test_the_real_host_is_checked(self) -> None:
+        for command, expected in [("curl -s https://192.0.2.250?.example.test", "deny"),
+                                  ("curl -s https://192.0.2.250#.example.test", "deny"),
+                                  ("curl -s https://app.example.test:x@192.0.2.250/", "deny"),
+                                  ("curl -s https://app.example.test@corp.example.test/", "deny"),
+                                  ("curl -s https://a@b.example.test@192.0.2.250/", "deny"),
+                                  ("curl -s https://app.example.test\\@192.0.2.250/", "deny"),
+                                  ("curl -s https://unrelated.example.org?x.example.test", "ask"),
+                                  ("curl -s https://unrelated.example.org#.example.test", "ask"),
+                                  ("curl -s https://app.example.test@unrelated.example.org/", "ask")]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), expected)
+
+    def test_query_fragment_and_userinfo_keep_an_allowed_host(self) -> None:
+        for command in ["curl -s https://app.example.test?next=/home",
+                        "curl -s https://app.example.test#top",
+                        "curl -s https://api.partner.test?d=corp.example.test",
+                        "curl -s https://tester@app.example.test/",
+                        "curl -s 'https://app.example.test/?email=a@unrelated.example.org'",
+                        "curl -s https://app.example.test/users/a@unrelated.example.org",
+                        "curl -s 'https://app.example.test?email=a@unrelated.example.org'",
+                        "curl -s 'https://app.example.test#a@unrelated.example.org'"]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(self.bash(command)), "allow")
+
+
 class TestLocalFalsePositives(GateTestBase):
     """Local file names and script notes are not targets; real hosts still are."""
     engagement = "EX-PROD"

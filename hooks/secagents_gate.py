@@ -190,7 +190,9 @@ GATED_SCRIPTS = {"authz_replay": {"check", "-h", "--help"},
                  "flow": {"check", "history", "-h", "--help"}}
 PYTHON_RE = re.compile(r"^(?:python[0-9.]*|py)$")
 
-URL_RE = re.compile(r"\b([a-z][a-z0-9+.-]{1,15})://(\[[0-9a-fA-F:.]+\]|[^/\s'\"<>:@`\\]+)(?::(\d{1,5}))?([^\s'\"<>`]*)", re.I)
+# The host follows any userinfo@ (up to the last @ before / ? #) and ends at / ? # (Phase 3 gate fix 5b).
+URL_RE = re.compile(r"\b([a-z][a-z0-9+.-]{1,15})://(?:[^/?#\s'\"<>`]*@)?(\[[0-9a-fA-F:.]+\]|[^/?#\s'\"<>:@`\\]+)"
+                    r"(?::(\d{1,5}))?([^\s'\"<>`]*)", re.I)
 IPV4_RE = re.compile(r"(?<![\d.])((?:\d{1,3}\.){3}\d{1,3})(?:/(\d{1,2}))?(?!\d)")
 IPV6_RE = re.compile(r"\[([0-9a-fA-F:.]+)\]|(?<![\w:])((?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4})(?![\w:])")
 HOST_RE = re.compile(r"(?<![\w./\-\\])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62})(?![\w\-])", re.I)
